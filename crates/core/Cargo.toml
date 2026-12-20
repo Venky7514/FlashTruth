@@ -1,0 +1,25 @@
+[package]
+name = "flashtruth-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+sysinfo.workspace = true
+png = "0.18"
+font8x8 = "0.3"
+tempfile.workspace = true
+sha2 = "0.10"
+hmac = "0.12"
+getrandom = "0.4"
+[dev-dependencies]
+tempfile.workspace = true
+[target.'cfg(target_os = "linux")'.dependencies]
+libloading = "0.8.9"
+libc = "0.2"
+[target.'cfg(windows)'.dependencies]
+wmi = { version = "0.18.4", default-features = false }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_SystemInformation", "Win32_System_Power", "Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_Properties", "Win32_NetworkManagement_WiFi"] }
+windows = { version = "0.62", features = ["Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }

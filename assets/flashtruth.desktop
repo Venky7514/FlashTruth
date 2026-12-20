@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=FlashTruth
+Comment=Offline hardware benchmarking and diagnostics
+Exec=flashtruth
+Icon=flashtruth
+Terminal=false
+Categories=System;Utility;
