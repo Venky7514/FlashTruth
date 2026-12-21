@@ -1,5 +1,6 @@
 pub mod analysis;
 pub mod diagnostics;
+pub mod guide;
 pub mod hardware;
 pub mod platform;
 pub mod recovery;

@@ -1,3 +1,8 @@
+mod comparison;
+mod dashboard;
+mod measurements;
+mod snapshot;
+use dashboard::*;
 use eframe::egui::{self, Color32, RichText};
 use egui_plot::{AxisHints, HPlacement, Legend, Line, Plot, VLine};
 use flashtruth_core::{reports::Report, *};
@@ -7,9 +12,11 @@ use std::{
     sync::mpsc::{self, Receiver, Sender},
     time::Duration,
 };
-const ACCENT: Color32 = Color32::from_rgb(87, 216, 201);
-const MUTED: Color32 = Color32::from_rgb(145, 164, 176);
-const AMBER: Color32 = Color32::from_rgb(232, 184, 93);
+const MINT: Color32 = Color32::from_rgb(148, 226, 202);
+const SKY: Color32 = Color32::from_rgb(145, 197, 255);
+const ACCENT: Color32 = Color32::from_rgb(203, 166, 247);
+const MUTED: Color32 = Color32::from_rgb(186, 181, 210);
+const AMBER: Color32 = Color32::from_rgb(255, 190, 150);
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     Overview,
@@ -35,6 +42,9 @@ impl Default for Preferences {
     }
 }
 enum Message {
+    Restored(Box<Report>),
+    CacheError(String),
+    Cleared,
     Hardware(Box<hardware::Hardware>),
     Opened(Box<Report>, bool),
     Status(String),
@@ -45,6 +55,14 @@ pub struct App {
     category: Category,
     prefs: Preferences,
     report: Report,
+    store: Option<snapshot::Store>,
+    last_run: Option<Report>,
+    restored: bool,
+    cache_error: String,
+    run_start: usize,
+    outcome_start: usize,
+    run_id: u64,
+    results_epoch: u64,
     hardware: hardware::Hardware,
     viewing_imported: bool,
     comparison: Option<Report>,
@@ -57,7 +75,6 @@ pub struct App {
     live_phases: Vec<(Test, PhaseAnnotation)>,
     written_axis: bool,
     status: String,
-    phase: String,
     telemetry: Option<Telemetry>,
     tx: Sender<Message>,
     rx: Receiver<Message>,
@@ -72,6 +89,7 @@ pub struct App {
     show_temperature: bool,
     bytes_axis: bool,
     result_index: usize,
+    table: comparison::Table,
     graph_mode: usize,
     live_mode: usize,
     scaling_dimension: usize,
@@ -112,13 +130,7 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let mut style = (*cc.egui_ctx.style_of(egui::Theme::Dark)).clone();
         style.visuals = egui::Visuals::dark();
-        style.visuals.panel_fill = Color32::from_rgb(17, 23, 29);
-        style.visuals.window_fill = Color32::from_rgb(24, 33, 41);
-        style.visuals.extreme_bg_color = Color32::from_rgb(12, 18, 23);
-        style.visuals.selection.bg_fill = Color32::from_rgb(29, 85, 81);
-        style.visuals.selection.stroke.color = ACCENT;
-        style.spacing.item_spacing = egui::vec2(12., 10.);
-        style.spacing.button_padding = egui::vec2(14., 9.);
+        theme(&mut style);
         cc.egui_ctx.set_theme(egui::ThemePreference::Dark);
         cc.egui_ctx.set_style_of(egui::Theme::Dark, style);
         let prefs = prefs_path()
@@ -129,7 +141,17 @@ impl App {
         cc.egui_ctx.set_zoom_factor(prefs.scale);
         let (tx, rx) = mpsc::channel();
         discover(tx.clone(), cc.egui_ctx.clone());
-        Self::state(prefs, tx, rx)
+        let mut app = Self::state(prefs, tx.clone(), rx);
+        if let Some(dirs) = directories::ProjectDirs::from("org", "FlashTruth", "FlashTruth") {
+            app.store = Some(snapshot::Store::start(
+                dirs.data_local_dir().join("last-run.json"),
+                tx,
+                cc.egui_ctx.clone(),
+            ));
+        } else {
+            app.cache_error = "Local storage unavailable. Export results to keep them.".into();
+        }
+        app
     }
     fn state(prefs: Preferences, tx: Sender<Message>, rx: Receiver<Message>) -> Self {
         let selected = prefs.profile.tests();
@@ -137,6 +159,14 @@ impl App {
             page: Page::Overview,
             category: Category::Storage,
             prefs,
+            store: None,
+            last_run: None,
+            restored: false,
+            cache_error: String::new(),
+            run_start: 0,
+            outcome_start: 0,
+            run_id: 0,
+            results_epoch: 0,
             report: Report::new(hardware::Hardware::default()),
             hardware: hardware::Hardware::default(),
             viewing_imported: false,
@@ -151,7 +181,6 @@ impl App {
             live_phases: vec![],
             written_axis: false,
             status: String::new(),
-            phase: String::new(),
             telemetry: None,
             tx,
             rx,
@@ -166,6 +195,7 @@ impl App {
             show_temperature: false,
             bytes_axis: false,
             result_index: 0,
+            table: Default::default(),
             graph_mode: 0,
             live_mode: 0,
             scaling_dimension: 0,
@@ -227,23 +257,115 @@ impl App {
         }
     }
     fn enqueue(&mut self, jobs: Vec<Job>) {
-        if self.viewing_imported {
-            self.comparison = Some(self.report.clone());
-            self.report = Report::new(self.hardware.clone());
+        if self.viewing_imported || self.restored {
+            self.comparison = Some(std::mem::replace(
+                &mut self.report,
+                Report::new(self.hardware.clone()),
+            ));
             self.viewing_imported = false;
         }
-        self.phase.clear();
+        self.restored = false;
+        self.run_id += 1;
+        self.run_start = self.report.results.len();
+        self.outcome_start = self.report.outcomes.len();
+        self.live_mode = 0;
+        self.live_test = None;
+        self.bytes_axis = false;
+        self.written_axis = false;
+
         self.live_curves.clear();
         self.live_phases.clear();
         self.telemetry = None;
         self.queue_total = jobs.len();
         self.queue_finished = 0;
         self.pending = jobs.into();
-        self.status = "Scheduled. Results remain in memory until you export them.".into();
+        self.status.clear();
+    }
+    fn show_report(&mut self, report: Report, restored: bool) {
+        self.comparison = None;
+        self.table.new_report();
+        self.report = report;
+        self.result_index = self.report.results.len().saturating_sub(1);
+        self.bytes_axis = false;
+        self.written_axis = false;
+        self.viewing_imported = !restored;
+        self.restored = restored;
+        self.graph_mode = 0;
+        self.results_epoch += 1;
+        self.status.clear();
+    }
+    fn snapshot(&self) -> Option<Report> {
+        let completed = self.report.results.get(self.run_start..)?;
+        if completed.is_empty() {
+            return None;
+        }
+        let mut r = Report::new(self.report.hardware.clone());
+        r.results = completed.to_vec();
+        r.outcomes = self.report.outcomes[self.outcome_start..]
+            .iter()
+            .filter(|o| matches!(o.status.as_str(), "Completed" | "Budget reached"))
+            .cloned()
+            .collect();
+        Some(r)
+    }
+    fn persist(&mut self, report: Option<Report>) {
+        self.cache_error.clear();
+        if !self.store.as_ref().is_some_and(|s| s.update(report)) {
+            self.cache_error =
+                "Local storage unavailable. Export your results to keep them.".into();
+        }
+    }
+    fn finish_run(&mut self) {
+        self.table.new_report();
+        self.page = Page::Results;
+        self.results_epoch += 1;
+        self.graph_mode = 0;
+        self.written_axis = false;
+        self.bytes_axis = false;
+        let outcomes = &self.report.outcomes[self.outcome_start..];
+        if let Some(issue) = outcomes
+            .iter()
+            .find(|o| o.status == "Failed")
+            .or_else(|| outcomes.iter().find(|o| o.status != "Completed"))
+        {
+            self.status = format!(
+                "{} · {} — {}",
+                issue.test.name(),
+                issue.status,
+                issue.message
+            );
+        } else if self.report.results.len() > self.run_start {
+            self.status.clear();
+        }
+        if let Some(snapshot) = self.snapshot() {
+            self.result_index = self.report.results.len() - 1;
+            self.persist(Some(snapshot.clone()));
+            self.last_run = Some(snapshot);
+        } else if !self.report.results.is_empty() {
+            self.status
+                .push_str("  Showing an earlier completed measurement.");
+        }
+        self.live_curves.clear();
+        self.live_phases.clear();
     }
     fn poll(&mut self, ctx: &egui::Context) {
+        let was_busy = self.busy();
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
+                Message::Restored(r) => {
+                    if self.run_id == 0 && self.last_run.is_none() {
+                        self.last_run = Some((*r).clone());
+                        if !self.viewing_imported && self.report.results.is_empty() {
+                            self.show_report(*r, true);
+                        }
+                    }
+                }
+                Message::CacheError(e) => self.cache_error = e,
+                Message::Cleared => {
+                    if !self.busy() && self.last_run.is_none() {
+                        self.status = "Saved run cleared. Exported reports are unchanged.".into();
+                    }
+                }
                 Message::Hardware(h) => {
                     self.hardware = *h;
                     if !self.viewing_imported && self.report.results.is_empty() {
@@ -255,9 +377,7 @@ impl App {
                     if compare {
                         self.comparison = Some(*r);
                     } else {
-                        self.report = *r;
-                        self.viewing_imported = true;
-                        self.result_index = 0;
+                        self.show_report(*r, false);
                     }
                     self.page = Page::Results;
                     self.io_busy = false;
@@ -280,7 +400,6 @@ impl App {
                 match event {
                     Event::Telemetry(t) => self.telemetry = Some(t),
                     Event::Phase(s) => {
-                        self.phase = format!("{} · {s}", w.test.name());
                         let sample_start = self
                             .live_curves
                             .iter()
@@ -423,6 +542,8 @@ impl App {
             };
             self.live_curves.retain(|(test, _)| *test != job.test);
             self.live_phases.retain(|(test, _)| *test != job.test);
+
+            self.telemetry = None;
             self.live_test = Some(job.test);
             let test = job.test;
             let config = job.config.clone();
@@ -447,12 +568,19 @@ impl App {
                 }
             }
         }
+        if was_busy && !self.busy() {
+            self.finish_run();
+            ctx.request_repaint();
+        }
         if self.busy() || self.discovering || self.io_busy {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
     }
     fn cancel(&mut self) {
         self.confirm = None;
+        if !self.busy() {
+            return;
+        }
         self.pending.clear();
         for w in &mut self.active {
             w.cancel();
@@ -462,14 +590,13 @@ impl App {
                 .into();
     }
     fn title(ui: &mut egui::Ui, title: &str, subtitle: &str) {
-        ui.add_space(8.);
-        ui.label(RichText::new(title).size(28.).strong());
+        ui.label(RichText::new(title).size(27.).strong());
         ui.label(RichText::new(subtitle).color(MUTED));
-        ui.add_space(16.);
+        ui.add_space(4.);
     }
     fn profile(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.label("Profile");
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Profile").color(MUTED));
             for p in [
                 Profile::Quick,
                 Profile::Standard,
@@ -487,190 +614,73 @@ impl App {
             }
         });
     }
-    fn overview(&mut self, ui: &mut egui::Ui) {
-        Self::title(
-            ui,
-            "Know what your hardware sustains.",
-            "Real workloads. Transparent measurements. Entirely offline.",
-        );
-        if self.discovering {
-            ui.spinner();
-            ui.label("Discovering hardware…");
-        }
-        let h = &self.hardware;
-        egui::Grid::new("hardware")
-            .num_columns(2)
-            .spacing([30., 18.])
-            .show(ui, |ui| {
-                row(
-                    ui,
-                    "PROCESSOR",
-                    &format!(
-                        "{}\n{} logical threads · {} physical cores · {}",
-                        h.cpu,
-                        h.logical_threads,
-                        h.physical_cores
-                            .map_or("Unavailable".into(), |n| n.to_string()),
-                        h.architecture
-                    ),
-                );
-                row(
-                    ui,
-                    "GRAPHICS",
-                    &if h.adapters.is_empty() {
-                        "Unavailable".into()
-                    } else {
-                        h.adapters
-                            .iter()
-                            .map(|a| {
-                                format!(
-                                    "{} · {}\nVRAM: {}",
-                                    a.name,
-                                    a.device_type,
-                                    a.memory_bytes.map_or("Unavailable".into(), |v| format!(
-                                        "{:.1} GiB",
-                                        v as f64 / (1024. * 1024. * 1024.)
-                                    ))
-                                )
-                            })
-                            .collect::<Vec<_>>()
-                            .join("\n")
-                    },
-                );
-                row(
-                    ui,
-                    "MEMORY",
-                    &format!(
-                        "{:.1} GiB installed · {:.1} GiB available",
-                        h.memory_bytes as f64 / (1024. * 1024. * 1024.),
-                        h.available_memory_bytes as f64 / (1024. * 1024. * 1024.)
-                    ),
-                );
-                row(ui, "SYSTEM", h.os.as_deref().unwrap_or("Unavailable"));
-                row(
-                    ui,
-                    "MOTHERBOARD",
-                    h.motherboard.as_deref().unwrap_or("Unavailable"),
-                );
-                row(
-                    ui,
-                    "STORAGE",
-                    &format!("{} accessible volumes", h.volumes.len()),
-                );
-            });
-        ui.add_space(20.);
-        let findings = diagnostics::health(h);
-        ui.label(
-            RichText::new(if findings.is_empty() {
-                "No configuration warnings in available readings"
-            } else {
-                "Configuration observations available in Health"
-            })
-            .color(if findings.is_empty() { ACCENT } else { AMBER }),
-        );
-        if h.sensors.is_empty() {
-            ui.label(RichText::new("Temperature sensors: unavailable").color(MUTED));
-        } else {
-            ui.horizontal_wrapped(|ui| {
-                for s in &h.sensors {
-                    ui.label(format!(
-                        "{}: {}",
-                        s.label,
-                        s.celsius
-                            .map_or("Unavailable".into(), |c| format!("{c:.0} °C"))
-                    ));
-                }
-            });
-        }
-        ui.add_space(20.);
-        self.profile(ui);
-        let estimate = self
-            .selected
-            .iter()
-            .map(|t| t.estimated_seconds(&self.prefs.config))
-            .sum::<u64>();
-        ui.label(format!(
-            "Estimated measurement time: {} min {} sec + preparation · {} tests",
-            estimate / 60,
-            estimate % 60,
-            self.selected.len()
-        ));
-        ui.label(RichText::new("Storage read tests prepare bounded temporary data and therefore also write to the target.").small().color(MUTED));
-        if ui
-            .add_enabled(
-                !self.busy() && !self.discovering,
-                egui::Button::new(RichText::new("Run All Benchmarks").strong())
-                    .fill(Color32::from_rgb(30, 94, 88)),
-            )
-            .clicked()
-        {
-            self.combined = false;
-            self.request_run(self.jobs(self.selected.clone()));
-        }
-    }
     fn config(&mut self, ui: &mut egui::Ui) {
         let before = self.prefs.config.clone();
         let c = &mut self.prefs.config;
-        egui::Grid::new("config").num_columns(2).show(ui, |ui| {
-            ui.label("Seconds per iteration");
-            ui.add(egui::DragValue::new(&mut c.seconds).range(1..=3600));
-            ui.end_row();
-            ui.label("Iterations");
-            ui.add(egui::DragValue::new(&mut c.iterations).range(1..=10));
-            ui.end_row();
-            ui.label("Threads");
-            ui.add(egui::DragValue::new(&mut c.threads).range(1..=256));
-            ui.end_row();
-            ui.label("Working set (MiB)");
-            ui.add(egui::DragValue::new(&mut c.memory_mib).range(1..=8192));
-            ui.end_row();
-            ui.label("Test file (MiB)");
-            ui.add(egui::DragValue::new(&mut c.file_mib).range(1..=1048576));
-            ui.end_row();
-            ui.label("Small-file count");
-            ui.add(egui::DragValue::new(&mut c.file_count).range(1..=65536));
-            ui.end_row();
-            ui.label("Hard host-write budget / test (MiB)");
-            ui.add(egui::DragValue::new(&mut c.write_budget_mib).range(1..=4194304));
-            ui.end_row();
-            ui.label("Block size (KiB)");
-            ui.add(
-                egui::DragValue::new(&mut c.block_kib)
-                    .range(4..=4096)
-                    .speed(4),
-            );
-            ui.end_row();
-            ui.label("Queue depth");
-            egui::ComboBox::from_id_salt("qd")
-                .selected_text(c.queue_depth.to_string())
-                .show_ui(ui, |ui| {
-                    for q in [1, 2, 4, 8, 16, 32, 64] {
-                        ui.selectable_value(&mut c.queue_depth, q, q.to_string());
-                    }
-                });
-            ui.end_row();
-            ui.label("Mixed I/O read percentage");
-            ui.add(egui::Slider::new(&mut c.read_percent, 0..=100));
-            ui.end_row();
-            ui.label("Cache recovery idle (seconds)");
-            ui.add(egui::DragValue::new(&mut c.recovery_seconds).range(0..=3600));
-            ui.end_row();
-            ui.label("VRAM integrity allocation (MiB)");
-            let mut vram = c.vram_mib.unwrap_or(256);
-            if ui
-                .add(egui::DragValue::new(&mut vram).range(1..=32768))
-                .changed()
-            {
-                c.vram_mib = Some(vram);
-            }
-            ui.end_row();
-            ui.label("Seed");
-            ui.add(egui::DragValue::new(&mut c.seed));
-            ui.end_row();
-            ui.label("Thermal stop threshold (°C)");
-            ui.add(egui::Slider::new(&mut c.thermal_limit_c, 40.0..=110.0));
-            ui.end_row();
-        });
+        let width = ui.available_width();
+        egui::Grid::new("config")
+            .num_columns(2)
+            .max_col_width((width * 0.52).max(100.))
+            .show(ui, |ui| {
+                ui.label("Seconds per iteration");
+                ui.add(egui::DragValue::new(&mut c.seconds).range(1..=3600));
+                ui.end_row();
+                ui.label("Iterations");
+                ui.add(egui::DragValue::new(&mut c.iterations).range(1..=10));
+                ui.end_row();
+                ui.label("Threads");
+                ui.add(egui::DragValue::new(&mut c.threads).range(1..=256));
+                ui.end_row();
+                ui.label("Working set (MiB)");
+                ui.add(egui::DragValue::new(&mut c.memory_mib).range(1..=8192));
+                ui.end_row();
+                ui.label("Test file (MiB)");
+                ui.add(egui::DragValue::new(&mut c.file_mib).range(1..=1048576));
+                ui.end_row();
+                ui.label("Small-file count");
+                ui.add(egui::DragValue::new(&mut c.file_count).range(1..=65536));
+                ui.end_row();
+                ui.label("Hard host-write budget / test (MiB)");
+                ui.add(egui::DragValue::new(&mut c.write_budget_mib).range(1..=4194304));
+                ui.end_row();
+                ui.label("Block size (KiB)");
+                ui.add(
+                    egui::DragValue::new(&mut c.block_kib)
+                        .range(4..=4096)
+                        .speed(4),
+                );
+                ui.end_row();
+                ui.label("Queue depth");
+                egui::ComboBox::from_id_salt("qd")
+                    .selected_text(c.queue_depth.to_string())
+                    .show_ui(ui, |ui| {
+                        for q in [1, 2, 4, 8, 16, 32, 64] {
+                            ui.selectable_value(&mut c.queue_depth, q, q.to_string());
+                        }
+                    });
+                ui.end_row();
+                ui.label("Mixed I/O read percentage");
+                ui.add(egui::Slider::new(&mut c.read_percent, 0..=100));
+                ui.end_row();
+                ui.label("Cache recovery idle (seconds)");
+                ui.add(egui::DragValue::new(&mut c.recovery_seconds).range(0..=3600));
+                ui.end_row();
+                ui.label("VRAM integrity allocation (MiB)");
+                let mut vram = c.vram_mib.unwrap_or(256);
+                if ui
+                    .add(egui::DragValue::new(&mut vram).range(1..=32768))
+                    .changed()
+                {
+                    c.vram_mib = Some(vram);
+                }
+                ui.end_row();
+                ui.label("Seed");
+                ui.add(egui::DragValue::new(&mut c.seed));
+                ui.end_row();
+                ui.label("Thermal stop threshold (°C)");
+                ui.add(egui::Slider::new(&mut c.thermal_limit_c, 40.0..=110.0));
+                ui.end_row();
+            });
         ui.checkbox(
             &mut c.direct,
             "Request direct I/O (fallback is explicitly labelled)",
@@ -688,10 +698,24 @@ impl App {
         );
     }
     fn benchmarks(&mut self, ui: &mut egui::Ui) {
-        Self::title(ui, "Benchmarks", "Choose the question. Measure the answer.");
+        Self::title(
+            ui,
+            "Benchmarks",
+            "Run a single test or select a group to run in sequence.",
+        );
         ui.horizontal_wrapped(|ui| {
             for c in Category::ALL {
-                ui.selectable_value(&mut self.category, c, format!("{c:?}"));
+                ui.selectable_value(
+                    &mut self.category,
+                    c,
+                    match c {
+                        Category::Cpu => "CPU",
+                        Category::Gpu => "GPU",
+                        Category::Storage => "Storage",
+                        Category::Memory => "Memory",
+                        Category::Workloads => "Real-world",
+                    },
+                );
             }
         });
         ui.add_space(8.);
@@ -759,67 +783,100 @@ impl App {
             .into_iter()
             .filter(|t| t.category() == self.category)
             .collect();
-        ui.label("Select tests below; details explain each workload and its measurement units.");
-        let chosen: Vec<_> = tests.iter().filter(|t| self.selected.contains(t)).collect();
-        ui.label(format!("Selected: {} s measurement estimate + setup; peak sequential allocation estimate {:.0} MiB",chosen.iter().map(|t|t.estimated_seconds(&self.prefs.config)).sum::<u64>(),chosen.iter().map(|t|t.resource_bytes(&self.prefs.config)).max().unwrap_or(0) as f64/MIB as f64));
-        for test in tests {
-            egui::CollapsingHeader::new(format!("About {}", test.name()))
-                .id_salt(format!("description_{test:?}"))
-                .show(ui, |ui| {
-                    ui.label(test.description());
-                });
-            ui.horizontal(|ui| {
-                let mut on = self.selected.contains(&test);
+        let chosen: Vec<_> = tests
+            .iter()
+            .filter(|t| self.selected.contains(t))
+            .copied()
+            .collect();
+        surface(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                let seconds = chosen
+                    .iter()
+                    .map(|t| t.estimated_seconds(&self.prefs.config))
+                    .sum::<u64>();
+                let peak = chosen
+                    .iter()
+                    .map(|t| t.resource_bytes(&self.prefs.config))
+                    .max()
+                    .unwrap_or(0);
                 if ui
-                    .checkbox(&mut on, test.name())
-                    .on_hover_text(test.description())
-                    .changed()
-                {
-                    if on {
-                        self.selected.push(test)
-                    } else {
-                        self.selected.retain(|t| *t != test)
-                    }
-                    self.prefs.profile = Profile::Custom;
-                }
-                if test.intensive() {
-                    ui.label(
-                        RichText::new(if test == Test::VramIntegrity {
-                            "INTENSIVE · explicit selection only"
-                        } else {
-                            "WRITE-INTENSIVE · explicit selection only"
-                        })
-                        .small()
-                        .color(AMBER),
-                    );
-                }
-                if ui
-                    .add_enabled(!self.busy(), egui::Button::new("Run"))
+                    .add_enabled(
+                        !chosen.is_empty() && !self.discovering && !self.io_busy,
+                        primary(&format!("Run selected ({})", chosen.len())),
+                    )
                     .clicked()
                 {
                     self.combined = false;
-                    self.request_run(self.jobs(vec![test]));
+                    self.request_run(self.jobs(chosen));
                 }
+                ui.colored_label(
+                    MUTED,
+                    format!(
+                        "~{seconds} s + setup    ·    {:.0} MiB peak allocation",
+                        peak as f64 / MIB as f64
+                    ),
+                );
             });
-        }
-        ui.add_space(8.);
-        if ui
-            .add_enabled(
-                !self.busy(),
-                egui::Button::new("Run selected in category").fill(Color32::from_rgb(30, 94, 88)),
-            )
-            .clicked()
-        {
-            self.combined = false;
-            self.request_run(
-                self.jobs(
-                    self.selected
-                        .iter()
-                        .copied()
-                        .filter(|t| t.category() == self.category)
-                        .collect(),
-                ),
-            );
+        });
+        surface(ui, |ui| {
+            for (i, test) in tests.into_iter().enumerate() {
+                if i > 0 {
+                    ui.separator();
+                }
+                ui.horizontal(|ui| {
+                    let mut on = self.selected.contains(&test);
+                    if ui
+                        .checkbox(&mut on, RichText::new(test.name()).strong())
+                        .changed()
+                    {
+                        if on {
+                            self.selected.push(test)
+                        } else {
+                            self.selected.retain(|t| *t != test)
+                        }
+                        self.prefs.profile = Profile::Custom;
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .add_enabled(
+                                !self.discovering && !self.io_busy,
+                                egui::Button::new("Run").min_size(egui::vec2(66., 32.)),
+                            )
+                            .clicked()
+                        {
+                            self.combined = false;
+                            self.request_run(self.jobs(vec![test]));
+                        }
+                        if ui.available_width() > 80. {
+                            ui.colored_label(
+                                MUTED,
+                                format!("~{} s", test.estimated_seconds(&self.prefs.config)),
+                            );
+                        }
+                    });
+                });
+                if test.intensive() {
+                    ui.colored_label(
+                        AMBER,
+                        if test == Test::VramIntegrity {
+                            "Intensive · explicit selection only"
+                        } else {
+                            "Write-intensive · explicit selection only"
+                        },
+                    );
+                }
+                ui.label(RichText::new(test.purpose()).color(MUTED));
+                egui::CollapsingHeader::new(
+                    RichText::new(format!("How it works  ·  {}", test.unit())).color(SKY),
+                )
+                .id_salt(test.name())
+                .show(ui, |ui| {
+                    ui.label(test.description());
+                });
+            }
+        });
+        if matches!(self.category, Category::Gpu | Category::Workloads) {
+            return;
         }
         egui::CollapsingHeader::new("Scaling experiments").show(ui, |ui| {
             ui.label("Each point is a separate sequential run with an explicit configuration.");
@@ -882,23 +939,29 @@ impl App {
             "Stress testing generates heat and consumes power. Save your work first.",
         );
         ui.label("Unavailable or incomplete sensor coverage means the application cannot guarantee thermal protection.");
-        for (test, label) in [
-            (Test::IntegerMulti, "CPU"),
-            (Test::GpuCompute, "GPU compute"),
-            (Test::MemoryIntegrity, "RAM verification"),
-            (Test::VramIntegrity, "VRAM integrity"),
-            (Test::SustainedWrite, "Storage writes"),
-        ] {
-            let mut selected = self.stress_tests.contains(&test);
-            if ui.checkbox(&mut selected, label).changed() {
-                if selected {
-                    self.stress_tests.push(test)
-                } else {
-                    self.stress_tests.retain(|&t| t != test)
+        ui.separator();
+        ui.strong("Workloads");
+        ui.horizontal_wrapped(|ui| {
+            for (test, label) in [
+                (Test::IntegerMulti, "CPU"),
+                (Test::GpuCompute, "GPU compute"),
+                (Test::MemoryIntegrity, "RAM verification"),
+                (Test::VramIntegrity, "VRAM integrity"),
+                (Test::SustainedWrite, "Storage writes"),
+            ] {
+                let mut selected = self.stress_tests.contains(&test);
+                if ui.checkbox(&mut selected, label).changed() {
+                    if selected {
+                        self.stress_tests.push(test)
+                    } else {
+                        self.stress_tests.retain(|&t| t != test)
+                    }
                 }
             }
-        }
+        });
         ui.checkbox(&mut self.combined,"Combined load (all selected workers concurrently; compare only with the same combined selection)");
+        ui.separator();
+        ui.strong("Duration & intensity");
         ui.horizontal_wrapped(|ui| {
             for seconds in [60, 300, 600, 1800, 3600] {
                 ui.selectable_value(
@@ -919,17 +982,23 @@ impl App {
         );
         ui.label("Duty control inserts idle time proportional to measured busy time. This targets a workload duty ratio, not an exact hardware utilization percentage. Storage retains its separate write budget.");
         egui::CollapsingHeader::new("Resource limits & safeguards").show(ui, |ui| self.config(ui));
-        ui.horizontal(|ui| {
-            ui.label("Separate storage stress write budget (MiB)");
-            ui.add(egui::DragValue::new(&mut self.stress_write_budget_mib).range(1..=4194304));
-        });
+        if self.stress_tests.contains(&Test::SustainedWrite) {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Separate storage stress write budget (MiB)");
+                ui.add(egui::DragValue::new(&mut self.stress_write_budget_mib).range(1..=4194304));
+            });
+        }
+        ui.separator();
         ui.checkbox(
             &mut self.stress_ack,
             "I understand the load, sensor limitations and configured write budget.",
         );
         if ui
             .add_enabled(
-                !self.busy() && self.stress_ack,
+                !self.busy()
+                    && !self.discovering
+                    && !self.stress_tests.is_empty()
+                    && self.stress_ack,
                 egui::Button::new("Start selected stress tests"),
             )
             .clicked()
@@ -970,7 +1039,14 @@ impl App {
             discover(self.tx.clone(), ui.ctx().clone());
         }
         let h = &self.hardware;
-        egui::Grid::new("health").striped(true).show(ui, |ui| {
+        if self.discovering {
+            ui.spinner();
+        }
+        for f in diagnostics::health(h) {
+            finding(ui, &f);
+        }
+        surface(ui, |ui| {
+            ui.strong("Platform & memory");
             row(
                 ui,
                 "Power profile",
@@ -1003,6 +1079,12 @@ impl App {
                     ),
                 );
             }
+        });
+        surface(ui, |ui| {
+            ui.strong("Graphics & PCIe");
+            if h.pcie_links.is_empty() && h.gpu_memory.is_empty() {
+                ui.colored_label(MUTED, "No link or GPU memory readings available");
+            }
             for p in &h.pcie_links {
                 row(
                     ui,
@@ -1031,6 +1113,12 @@ impl App {
                     ),
                 );
             }
+        });
+        surface(ui, |ui| {
+            ui.strong("Temperatures & device health");
+            if h.sensors.is_empty() {
+                ui.colored_label(AMBER, "Temperature sensors unavailable");
+            }
             for s in &h.sensors {
                 row(
                     ui,
@@ -1042,6 +1130,9 @@ impl App {
             for (k, v) in &h.health {
                 row(ui, k, v);
             }
+        });
+        surface(ui, |ui| {
+            ui.strong("Storage volumes");
             for v in &h.volumes {
                 row(
                     ui,
@@ -1056,11 +1147,11 @@ impl App {
                 );
             }
         });
-        ui.add_space(16.);
+        ui.add_space(4.);
         ui.label("NVMe standardized health and ATA SMART are queried read-only when the controller and OS permit access. ATA raw counters remain vendor-specific. Missing readings do not establish good health.");
         ui.label("RAM module speed, channel configuration, GPU VRAM capacity, PCIe link limits and throttling flags: unavailable unless reported above. No values are inferred.");
-        for f in diagnostics::health(h) {
-            finding(ui, &f);
+        if self.viewing_imported || self.restored {
+            return;
         }
         for r in &self.report.results {
             for f in &r.findings {
@@ -1069,54 +1160,245 @@ impl App {
         }
     }
     fn results(&mut self, ui: &mut egui::Ui) {
-        Self::title(
-            ui,
-            "Session results",
-            "Native units, raw measurements and documented limitations. No overall score.",
-        );
-        ui.label(format!(
-            "{} · {}",
-            if self.viewing_imported {
-                "Imported report"
-            } else {
-                "Current session"
-            },
-            self.report.hardware.cpu
-        ));
         ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Results").size(27.).strong());
+            if ui.available_width() > 430. {
+                ui.colored_label(
+                    MUTED,
+                    if self.restored {
+                        "Last saved run"
+                    } else if self.viewing_imported {
+                        "Imported report"
+                    } else {
+                        "Current session"
+                    },
+                );
+            }
+            if (self.viewing_imported || self.report.results.is_empty())
+                && self.last_run.is_some()
+                && ui.button("Last completed run").clicked()
+            {
+                self.open_latest();
+            }
             if ui
-                .add_enabled(
-                    !self.io_busy && !self.busy(),
-                    egui::Button::new("Open JSON report"),
-                )
+                .add_enabled(!self.io_busy, egui::Button::new("Open JSON"))
                 .clicked()
             {
                 self.open(false, ui.ctx());
             }
-            if ui
-                .add_enabled(!self.io_busy, egui::Button::new("Compare JSON report"))
-                .clicked()
+            if !self.report.results.is_empty()
+                && ui
+                    .add_enabled(!self.io_busy, egui::Button::new("Compare"))
+                    .clicked()
             {
                 self.open(true, ui.ctx());
             }
-            for ext in ["json", "csv", "html", "png"] {
-                if ui
-                    .add_enabled(
-                        !self.io_busy
-                            && (!self.report.results.is_empty()
-                                || (!self.report.outcomes.is_empty()
-                                    && matches!(ext, "json" | "html"))),
-                        egui::Button::new(if ext == "png" {
-                            "Export selected PNG".into()
-                        } else {
-                            format!("Export {}", ext.to_uppercase())
-                        }),
-                    )
-                    .clicked()
-                {
-                    self.export(ext, ui.ctx());
-                }
+            if !self.report.results.is_empty() || !self.report.outcomes.is_empty() {
+                ui.add_enabled_ui(!self.io_busy, |ui| {
+                    ui.menu_button("Export", |ui| {
+                        for (ext, label) in [
+                            ("json", "Reopen or compare later · JSON"),
+                            ("html", "Readable offline report · HTML"),
+                            ("csv", "Spreadsheet data · CSV"),
+                            ("png", "Selected graph · PNG"),
+                        ] {
+                            if (matches!(ext, "json" | "html") || !self.report.results.is_empty())
+                                && ui.button(label).clicked()
+                            {
+                                ui.close();
+                                self.export(ext, ui.ctx());
+                            }
+                        }
+                    });
+                });
             }
+        });
+        if self.report.results.is_empty() {
+            self.run_log(ui);
+            surface(ui, |ui| {
+                ui.heading("No completed measurements");
+                ui.label("Choose a benchmark or open a saved JSON report.");
+                if ui.add(primary("Choose benchmark")).clicked() {
+                    self.page = Page::Benchmarks;
+                }
+            });
+            return;
+        }
+        let docked = ui.available_width() >= 850. && ui.available_height() >= 350.;
+        if docked {
+            let width = (ui.available_width() * 0.38).clamp(342., 520.);
+            egui::Panel::right("test-table")
+                .exact_size(width)
+                .resizable(false)
+                .frame(egui::Frame::NONE.inner_margin(egui::Margin {
+                    left: 10,
+                    ..Default::default()
+                }))
+                .show(ui, |ui| self.comparison_table(ui));
+        }
+        ui.horizontal_wrapped(|ui| {
+            if !docked
+                && ui
+                    .button(format!("Tests ({})", self.report.results.len()))
+                    .clicked()
+            {
+                self.table.open = true;
+            }
+            let r = &self.report.results[self.result_index];
+            ui.label(RichText::new(r.test.name()).strong().size(19.));
+            if ui.available_width() > 120. {
+                ui.colored_label(MINT, r.direction());
+            }
+        });
+        if !docked && self.table.open {
+            let mut open = true;
+            egui::Window::new("Test comparison")
+                .open(&mut open)
+                .default_width(430.)
+                .default_height(370.)
+                .constrain(true)
+                .show(ui.ctx(), |ui| self.comparison_table(ui));
+            self.table.open &= open;
+        }
+        let r = &self.report.results[self.result_index];
+        let graph_top = ui.cursor().min.y;
+        ui.horizontal_wrapped(|ui| {
+            let modes = [
+                "Performance",
+                "Cumulative GB",
+                "IOPS",
+                "Latency",
+                "CPU clock",
+            ];
+            egui::ComboBox::from_id_salt("plot-measure")
+                .selected_text(modes.get(self.graph_mode).unwrap_or(&modes[0]).to_string())
+                .show_ui(ui, |ui| {
+                    metric_controls(ui, &r.samples, r.test, &mut self.graph_mode)
+                });
+            if r.samples.iter().any(|s| s.bytes > 0) {
+                egui::ComboBox::from_id_salt("plot-axis")
+                    .selected_text(if self.bytes_axis {
+                        "GB transferred"
+                    } else if self.written_axis {
+                        "GB written"
+                    } else {
+                        "Time"
+                    })
+                    .show_ui(ui, |ui| {
+                        axis_controls(ui, &r.samples, &mut self.bytes_axis, &mut self.written_axis)
+                    });
+            }
+            if r.samples.iter().any(|s| s.temperature_c.is_some()) {
+                ui.checkbox(
+                    &mut self.show_temperature,
+                    RichText::new("Temperature").color(AMBER),
+                );
+            }
+        });
+        ui.push_id((self.result_index, self.results_epoch), |ui| {
+            curve(
+                ui,
+                &r.samples,
+                &r.unit,
+                self.graph_mode,
+                r.summary.drop_index,
+                self.show_temperature,
+                "result_curve",
+                &r.phases,
+                self.bytes_axis,
+                self.written_axis,
+            );
+        });
+        let graph = egui::Rect::from_min_max(
+            egui::pos2(ui.min_rect().left(), graph_top),
+            egui::pos2(ui.max_rect().right(), ui.cursor().min.y),
+        );
+        let wheel = if ui.rect_contains_pointer(graph) {
+            ui.input(|i| i.smooth_scroll_delta().y)
+        } else {
+            0.
+        };
+        egui::ScrollArea::vertical()
+            .id_salt(("values", self.results_epoch, self.result_index))
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                self.notices(ui);
+                self.result_values(ui);
+                // Send wheel input after nested reading tables have consumed their own events.
+                if wheel != 0. {
+                    ui.scroll_with_delta(egui::vec2(0., wheel));
+                }
+            });
+    }
+
+    fn comparison_table(&mut self, ui: &mut egui::Ui) {
+        if let Some(index) = self.table.show(ui, &self.report.results, self.result_index) {
+            self.result_index = index;
+            self.table.open = false;
+            self.graph_mode = 0;
+            self.bytes_axis = false;
+            self.written_axis = false;
+            self.results_epoch += 1;
+            ui.ctx().request_repaint();
+        }
+    }
+
+    fn run_log(&self, ui: &mut egui::Ui) {
+        if !self.report.outcomes.is_empty() {
+            egui::CollapsingHeader::new(format!("Run log ({})", self.report.outcomes.len()))
+                .default_open(self.report.results.is_empty())
+                .show(ui, |ui| {
+                    for outcome in self.report.outcomes.iter().rev() {
+                        if let Some(f) = diagnostics::outcome(outcome) {
+                            finding(ui, &f);
+                        }
+                        ui.colored_label(
+                            if outcome.status == "Completed" {
+                                ACCENT
+                            } else {
+                                AMBER
+                            },
+                            format!(
+                                "{} / {} · {:.1}s · {} reported error events: {}",
+                                outcome.test.name(),
+                                outcome.status,
+                                outcome.wall_seconds,
+                                outcome.error_count,
+                                outcome.message
+                            ),
+                        );
+                    }
+                });
+        }
+    }
+
+    fn result_values(&mut self, ui: &mut egui::Ui) {
+        let r = &self.report.results[self.result_index];
+        measurements::highlights(ui, r);
+        ui.strong(r.takeaway());
+        ui.colored_label(MUTED, r.test.purpose());
+        egui::CollapsingHeader::new("How to read this result").show(ui, |ui| {
+            ui.label(r.test.description());
+            ui.label("Start and end use the first and last fifth of the readings, rounded down to at least one reading each. Compare runs with matching settings and power mode.");
+            ui.label("A brief dip can come from other apps or power limits. A single run cannot establish a hardware fault.");
+        });
+        self.run_log(ui);
+        ui.push_id((self.result_index, self.results_epoch, "breakdown"), |ui| {
+            measurements::breakdown(ui, r)
+        });
+        if r.implementation.ends_with(" · Preview build") {
+            ui.colored_label(
+                AMBER,
+                "Preview measurement. Use a release build for performance comparisons.",
+            );
+        }
+        egui::CollapsingHeader::new(format!(
+            "Statistics and test details  ·  {} readings",
+            r.samples.len()
+        ))
+        .show(ui, |ui| {
+            ui.colored_label(MUTED, &r.implementation);
+            statistics_panel(ui, r);
         });
         egui::CollapsingHeader::new("Recorded hardware").show(ui, |ui| {
             let h = &self.report.hardware;
@@ -1142,127 +1424,6 @@ impl App {
                 finding(ui, &f);
             }
         });
-        for outcome in &self.report.outcomes {
-            if let Some(f) = diagnostics::outcome(outcome) {
-                finding(ui, &f);
-            }
-            ui.colored_label(
-                AMBER,
-                format!(
-                    "{} / {} · {:.1}s · {} reported error events: {}",
-                    outcome.test.name(),
-                    outcome.status,
-                    outcome.wall_seconds,
-                    outcome.error_count,
-                    outcome.message
-                ),
-            );
-        }
-        if self.report.results.is_empty() {
-            ui.add_space(40.);
-            ui.label("No measurements yet. Run a benchmark or open a saved JSON report.");
-            return;
-        }
-        egui::ComboBox::from_id_salt("result")
-            .selected_text(
-                self.report
-                    .results
-                    .get(self.result_index)
-                    .map_or("Select result", |r| r.test.name()),
-            )
-            .show_ui(ui, |ui| {
-                for (i, r) in self.report.results.iter().enumerate() {
-                    ui.selectable_value(
-                        &mut self.result_index,
-                        i,
-                        format!(
-                            "{} · {} · {:.2} {}",
-                            i + 1,
-                            r.test.name(),
-                            r.summary.mean,
-                            r.unit
-                        ),
-                    );
-                }
-            });
-        let r = &self.report.results[self.result_index.min(self.report.results.len() - 1)];
-        ui.label(
-            RichText::new(format!("{:.2}  {}", r.summary.mean, r.unit))
-                .size(34.)
-                .monospace()
-                .color(ACCENT),
-        );
-        ui.label(&r.implementation);
-        if let Some([lo, hi]) = r.analysis.mean_ci95 {
-            ui.label(format!("Mean 95% moving-block bootstrap interval: {lo:.3}–{hi:.3} {} (descriptive uncertainty)",r.unit));
-        }
-        if let Some([lo, hi]) = r.analysis.repeat_ci95 {
-            ui.label(format!(
-                "Repeat-mean 95% interval: {lo:.3}–{hi:.3} {}",
-                r.unit
-            ));
-        }
-        ui.label(format!(
-            "Temperature correlation: {} · clock correlation: {} · background CPU: {}",
-            r.analysis
-                .temperature_correlation
-                .map_or("Unavailable".into(), |v| format!("r={v:.3}")),
-            r.analysis
-                .clock_correlation
-                .map_or("Unavailable".into(), |v| format!("r={v:.3}")),
-            r.analysis
-                .background_cpu_mean
-                .map_or("Unavailable".into(), |v| format!("{v:.1}%"))
-        ));
-        egui::CollapsingHeader::new("Measured phases & workload details").show(ui, |ui| {
-            for p in &r.phases {
-                ui.label(format!(
-                    "{:.2}s wall · sample {} · {}",
-                    p.wall_s, p.sample_start, p.label
-                ));
-            }
-            for (k, v) in &r.metadata {
-                ui.label(format!("{k}: {v}"));
-            }
-        });
-        let s = &r.summary;
-        egui::Grid::new("summary").num_columns(4).show(ui, |ui| {
-            for (k, v) in [
-                ("Initial", format!("{:.3}", s.initial)),
-                ("Sustained", format!("{:.3}", s.sustained)),
-                (
-                    "Retention",
-                    s.retention_percent
-                        .map_or("Unavailable".into(), |v| format!("{v:.1}%")),
-                ),
-                ("Median", format!("{:.3}", s.median)),
-                ("Minimum", format!("{:.3}", s.min)),
-                ("Maximum", format!("{:.3}", s.max)),
-                ("Std deviation", format!("{:.3}", s.stddev)),
-                ("Duration", format!("{:.2} s", r.duration_s)),
-            ] {
-                ui.label(k);
-                ui.monospace(v);
-                ui.end_row();
-            }
-        });
-        ui.horizontal_wrapped(|ui| {
-            metric_controls(ui, &r.samples, r.test, &mut self.graph_mode);
-            ui.checkbox(&mut self.show_temperature, "Temperature");
-            axis_controls(ui, &r.samples, &mut self.bytes_axis, &mut self.written_axis);
-        });
-        curve(
-            ui,
-            &r.samples,
-            &r.unit,
-            self.graph_mode,
-            s.drop_index,
-            self.show_temperature,
-            "result_curve",
-            &r.phases,
-            self.bytes_axis,
-            self.written_axis,
-        );
         egui::CollapsingHeader::new("Overlay compatible session measurements").show(ui, |ui| {
             Plot::new("session_overlay")
                 .height(220.)
@@ -1321,31 +1482,11 @@ impl App {
                         ));
                     });
             });
-            ui.label(format!("Completion latency (µs): min {:.2} · mean {:.2} · P50 {:.2} · P95 {:.2} · P99 {:.2} · P99.9 {:.2} · max {:.2}",l.min_us,l.mean_us,l.p50_us,l.p95_us,l.p99_us,l.p999_us,l.max_us));
-            if r.test == Test::GpuGraphics {
-                ui.label(format!(
-                    "Frame time · P95 {:.3} ms · P99 {:.3} ms",
-                    l.p95_us / 1000.,
-                    l.p99_us / 1000.
-                ));
-                ui.label(format!(
-                    "Percentile-derived lows: 1% {:.2} FPS · 0.1% {:.2} FPS",
-                    1e6 / l.p99_us,
-                    1e6 / l.p999_us
-                ));
-            }
         }
-        ui.label(format!(
-            "Transferred {} bytes · reserved host writes {} bytes · achieved queue depth {}",
-            r.bytes,
-            r.host_write_bytes,
-            r.achieved_queue_depth
-                .map_or("N/A".into(), |v| format!("{v:.2}"))
-        ));
         for f in &r.findings {
             finding(ui, f);
         }
-        egui::CollapsingHeader::new("Configuration & measurement limitations").default_open(true).show(ui,|ui|{ui.monospace(format!("{} s × {} · {} threads · {} KiB working set · QD{} · {} KiB blocks · seed {}",r.config.seconds,r.config.iterations,r.config.threads,r.config.working_set_bytes()/1024,r.config.queue_depth,r.config.block_kib,r.config.seed));for l in &r.limitations{ui.label(l);}ui.label(format!("File {} MiB · {} small files · budget {} MiB · read {}% · direct requested {} · verification {} · duty {}% · thermal ceiling {} °C · {}×{}",r.config.file_mib,r.config.file_count,r.config.write_budget_mib,r.config.read_percent,r.config.direct,r.config.verify,r.config.intensity,r.config.thermal_limit_c,r.config.resolution[0],r.config.resolution[1]));ui.label("Initial and sustained windows: first and last 20% of samples. Outliers are retained. For short runs these windows have limited statistical confidence.");});
+        egui::CollapsingHeader::new("Configuration & measurement limitations").show(ui,|ui|{ui.monospace(format!("{} s × {} · {} threads · {} KiB working set · QD{} · {} KiB blocks · seed {}",r.config.seconds,r.config.iterations,r.config.threads,r.config.working_set_bytes()/1024,r.config.queue_depth,r.config.block_kib,r.config.seed));for l in &r.limitations{ui.label(l);}ui.label(format!("File {} MiB · {} small files · budget {} MiB · read {}% · direct requested {} · verification {} · duty {}% · thermal ceiling {} °C · {}×{}",r.config.file_mib,r.config.file_count,r.config.write_budget_mib,r.config.read_percent,r.config.direct,r.config.verify,r.config.intensity,r.config.thermal_limit_c,r.config.resolution[0],r.config.resolution[1]));ui.label("Initial and sustained windows: first and last 20% of samples. Outliers are retained. For short runs these windows have limited statistical confidence.");});
         egui::CollapsingHeader::new("Scaling experiment view").show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 for (i, label) in ["Working set", "Threads", "Queue depth", "Block size"]
@@ -1480,7 +1621,7 @@ impl App {
         Self::title(
             ui,
             "Settings",
-            "Only preferences are saved. Benchmark history stays in memory.",
+            "Adjust the interface, benchmark defaults and local storage.",
         );
         if ui
             .add(egui::Slider::new(&mut self.prefs.scale, 0.75..=2.).text("Interface scale"))
@@ -1488,7 +1629,22 @@ impl App {
         {
             ui.ctx().set_zoom_factor(self.prefs.scale);
         }
-        self.config(ui);
+        ui.separator();
+        ui.strong("Last run");
+        ui.label("Completed measurements from the latest run are saved locally. The next successful run replaces them. Export a report to keep a separate copy.");
+        if ui.button("Clear saved run").clicked() {
+            self.last_run = None;
+            self.run_id += 1;
+            self.persist(None);
+            if self.restored {
+                self.report = Report::new(self.hardware.clone());
+                self.restored = false;
+                self.result_index = 0;
+            }
+            self.status.clear();
+        }
+        ui.separator();
+        egui::CollapsingHeader::new("Benchmark defaults").show(ui, |ui| self.config(ui));
         if ui.button("Save preferences").clicked() {
             let result = toml::to_string_pretty(&self.prefs);
             let tx = self.tx.clone();
@@ -1534,8 +1690,12 @@ impl App {
         }
         ui.add_space(20.);
         ui.label("Keyboard: Ctrl+1–6 selects a page; Escape cancels queued and active tests; Tab/Shift+Tab navigates controls. Interface scaling supports high-DPI displays.");
-        ui.label("No telemetry. No account. No network requests. No persistent results database.");
-        ui.label("FlashTruth 0.3.1 · MIT license");
+        ui.label("Offline · No accounts or telemetry");
+        ui.label(concat!(
+            "FlashTruth ",
+            env!("CARGO_PKG_VERSION"),
+            " · MIT license"
+        ));
     }
     fn pick_directory(&mut self, ctx: &egui::Context) {
         self.io_busy = true;
@@ -1604,12 +1764,25 @@ impl App {
         });
     }
 }
+impl Drop for App {
+    fn drop(&mut self) {
+        // Closing between tests keeps the completed part of the queue.
+        if self.busy()
+            && let Some(r) = self.snapshot()
+        {
+            self.persist(Some(r));
+        }
+    }
+}
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.poll(ctx);
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.cancel();
             self.confirm = None;
+        }
+        if self.busy() || self.confirm.is_some() {
+            return;
         }
         for (key, page) in [
             (egui::Key::Num1, Page::Overview),
@@ -1625,164 +1798,7 @@ impl eframe::App for App {
         }
     }
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
-        egui::Panel::left("navigation")
-            .exact_size(190.)
-            .resizable(false)
-            .frame(
-                egui::Frame::new()
-                    .fill(Color32::from_rgb(12, 18, 23))
-                    .inner_margin(18),
-            )
-            .show(ui, |ui| {
-                ui.add_space(10.);
-                logo(ui);
-                ui.label(RichText::new("FLASHTRUTH").strong().size(19.));
-                ui.label(RichText::new("HARDWARE / MEASURED").size(9.).color(MUTED));
-                ui.add_space(30.);
-                for (p, label) in [
-                    (Page::Overview, "01   Overview"),
-                    (Page::Benchmarks, "02   Benchmarks"),
-                    (Page::Stress, "03   Stress Tests"),
-                    (Page::Health, "04   Health"),
-                    (Page::Results, "05   Results"),
-                ] {
-                    ui.selectable_value(&mut self.page, p, RichText::new(label).size(15.));
-                }
-                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                    ui.label(RichText::new("v0.3.1  ·  OFFLINE").small().color(MUTED));
-                    ui.selectable_value(&mut self.page, Page::Settings, "Settings");
-                });
-            });
-        egui::CentralPanel::default()
-            .frame(
-                egui::Frame::new()
-                    .fill(Color32::from_rgb(17, 23, 29))
-                    .inner_margin(26),
-            )
-            .show(ui, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    if !self.status.is_empty() {
-                        ui.label(RichText::new(&self.status).color(AMBER));
-                        ui.separator();
-                    }
-                    if self.busy() {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spinner();
-                            ui.label(&self.phase);
-                            if ui.button("Stop").clicked() {
-                                self.cancel();
-                            }
-                        });
-                        for w in &self.active {
-                            ui.monospace(format!(
-                                "{}: {:.1}s elapsed · {:.1}s estimated remaining · duty {}%",
-                                w.test.name(),
-                                w.started.elapsed().as_secs_f64(),
-                                (w.test.estimated_seconds(&w.config) as f64
-                                    - w.started.elapsed().as_secs_f64())
-                                .max(0.),
-                                w.config.intensity
-                            ));
-                        }
-                        if let Some(t) = &self.telemetry {
-                            ui.label(format!(
-                                "CPU {} · other-process CPU {} · available RAM {:.0} MiB",
-                                t.cpu_percent
-                                    .map_or("Unavailable".into(), |v| format!("{v:.1}%")),
-                                t.background_cpu_percent
-                                    .map_or("Unavailable".into(), |v| format!("{v:.1}%")),
-                                t.available_memory_bytes as f64 / MIB as f64
-                            ));
-                            for s in &t.temperatures {
-                                if let Some(c) = s.celsius {
-                                    ui.label(format!("{}: {c:.1} °C", s.label));
-                                }
-                            }
-                        }
-                        ui.label(format!(
-                            "Reported error events this session: {}",
-                            self.report
-                                .outcomes
-                                .iter()
-                                .map(|o| o.error_count)
-                                .sum::<u64>()
-                        ));
-                        let progress = (self.queue_finished as f32
-                            + self.active.first().map_or(0., |w| {
-                                (w.started.elapsed().as_secs_f32()
-                                    / w.test.estimated_seconds(&w.config) as f32)
-                                    .min(0.99)
-                            }))
-                            / self.queue_total.max(1) as f32;
-                        ui.add(egui::ProgressBar::new(progress).show_percentage());
-                        egui::ComboBox::from_id_salt("live_test")
-                            .selected_text(self.live_test.map_or("Live curve", Test::name))
-                            .show_ui(ui, |ui| {
-                                for (test, _) in &self.live_curves {
-                                    ui.selectable_value(
-                                        &mut self.live_test,
-                                        Some(*test),
-                                        test.name(),
-                                    );
-                                }
-                            });
-                        let live = self
-                            .live_curves
-                            .iter()
-                            .find(|(test, _)| Some(*test) == self.live_test)
-                            .map_or(&[][..], |(_, samples)| samples.as_slice());
-                        let unit = self.live_test.map_or("", Test::unit);
-                        if let Some(s) = live.last() {
-                            ui.monospace(format!(
-                                "Current {:.3} {unit} · {:.1} s · CPU clock {}",
-                                s.value,
-                                s.elapsed_s,
-                                s.clock_mhz
-                                    .map_or("Unavailable".into(), |v| format!("{v} MHz"))
-                            ));
-                            ui.horizontal_wrapped(|ui| {
-                                if let Some(test) = self.live_test {
-                                    metric_controls(ui, live, test, &mut self.live_mode);
-                                }
-                                axis_controls(
-                                    ui,
-                                    live,
-                                    &mut self.bytes_axis,
-                                    &mut self.written_axis,
-                                );
-                                ui.checkbox(&mut self.show_temperature, "Temperature");
-                            });
-                        }
-                        let phases: Vec<_> = self
-                            .live_phases
-                            .iter()
-                            .filter(|(t, _)| Some(*t) == self.live_test)
-                            .map(|(_, p)| p.clone())
-                            .collect();
-                        curve(
-                            ui,
-                            live,
-                            unit,
-                            self.live_mode,
-                            None,
-                            self.show_temperature,
-                            "live_curve",
-                            &phases,
-                            self.bytes_axis,
-                            self.written_axis,
-                        );
-                        ui.separator();
-                    }
-                    match self.page {
-                        Page::Overview => self.overview(ui),
-                        Page::Benchmarks => self.benchmarks(ui),
-                        Page::Stress => self.stress(ui),
-                        Page::Health => self.health(ui),
-                        Page::Results => self.results(ui),
-                        Page::Settings => self.settings(ui),
-                    }
-                });
-            });
+        self.shell(ui);
         if let Some(jobs) = &self.confirm {
             let count = jobs.iter().filter(|j| j.test.uses_files()).count();
             let writes: u64 = jobs
@@ -1816,14 +1832,62 @@ impl eframe::App for App {
         }
     }
 }
+fn statistics_panel(ui: &mut egui::Ui, r: &BenchmarkResult) {
+    if let Some([lo, hi]) = r.analysis.mean_ci95 {
+        ui.label(format!("Mean 95% moving-block bootstrap interval: {lo:.3}–{hi:.3} {} (descriptive uncertainty)",r.unit));
+    }
+    if let Some([lo, hi]) = r.analysis.repeat_ci95 {
+        ui.label(format!(
+            "Repeat-mean 95% interval: {lo:.3}–{hi:.3} {}",
+            r.unit
+        ));
+    }
+    ui.label(format!(
+        "Temperature correlation: {} · clock correlation: {} · background CPU: {}",
+        r.analysis
+            .temperature_correlation
+            .map_or("Unavailable".into(), |v| format!("r={v:.3}")),
+        r.analysis
+            .clock_correlation
+            .map_or("Unavailable".into(), |v| format!("r={v:.3}")),
+        r.analysis
+            .background_cpu_mean
+            .map_or("Unavailable".into(), |v| format!("{v:.1}%"))
+    ));
+    egui::CollapsingHeader::new("Measured phases & workload details").show(ui, |ui| {
+        for p in &r.phases {
+            ui.label(format!(
+                "{:.2}s wall · sample {} · {}",
+                p.wall_s, p.sample_start, p.label
+            ));
+        }
+        for (k, v) in &r.metadata {
+            ui.label(format!("{k}: {v}"));
+        }
+    });
+    ui.label(format!(
+        "Outlying readings retained: {}",
+        r.summary.outlier_indices.len()
+    ));
+}
+
 fn row(ui: &mut egui::Ui, key: &str, value: &str) {
-    ui.label(RichText::new(key).color(MUTED));
-    ui.label(value);
-    ui.end_row();
+    let width = ui.available_width();
+    if width < 400. {
+        ui.colored_label(MUTED, key);
+        ui.label(value);
+    } else {
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui(egui::vec2((width * 0.36).min(270.), 18.), |ui| {
+                ui.colored_label(MUTED, key);
+            });
+            ui.label(value);
+        });
+    }
 }
 fn finding(ui: &mut egui::Ui, f: &diagnostics::Finding) {
     egui::Frame::new()
-        .fill(Color32::from_rgb(36, 36, 29))
+        .fill(Color32::from_rgb(62, 46, 55))
         .inner_margin(12)
         .corner_radius(5)
         .show(ui, |ui| {
@@ -1954,12 +2018,8 @@ fn curve(
         4 => "Clock MHz",
         _ => unit,
     };
-    let scale = points
-        .iter()
-        .map(|p| p[1].abs())
-        .fold(0.0f64, f64::max)
-        .max(1.)
-        / 100.;
+    let peak = points.iter().map(|p| p[1].abs()).fold(0.0f64, f64::max);
+    let scale = if peak > 0. { peak / 100. } else { 1. };
     let temperatures: Vec<_> = if temperature {
         samples
             .iter()
@@ -1969,7 +2029,11 @@ fn curve(
     } else {
         vec![]
     };
-    let mut axes = vec![AxisHints::new_y().label(axis)];
+    let mut main_axis = AxisHints::new_y().label(axis);
+    if points.iter().any(|p| p[1].abs() >= 1e4) {
+        main_axis = main_axis.formatter(|mark, _| number(mark.value));
+    }
+    let mut axes = vec![main_axis];
     if !temperatures.is_empty() {
         axes.push(
             AxisHints::new_y()
@@ -1978,9 +2042,32 @@ fn curve(
                 .formatter(move |mark, _| format!("{:.1}", mark.value / scale)),
         );
     }
-    Plot::new(id)
-        .height(260.)
+    let height = if id == "live_curve" {
+        (ui.ctx().content_rect().height() - 405.).clamp(195., 680.)
+    } else {
+        (ui.available_height() * 0.43).clamp(80., 400.)
+    };
+    let mut chart = Plot::new((id, mode, bytes_axis, written_axis, temperature))
+        .allow_scroll(false)
+        .allow_drag(false)
+        .allow_boxed_zoom(false)
+        .allow_zoom(false)
+        .allow_axis_zoom_drag(false)
+        .set_margin_fraction(egui::vec2(0.035, 0.13))
+        .include_x(0.);
+    if peak > 0. {
+        chart = chart.include_y(peak * 0.96).include_y(peak * 1.04);
+    } else {
+        chart = chart.include_y(1.);
+    }
+    if id == "live_curve" {
+        chart = chart.legend(Legend::default());
+    }
+    chart
+        .height(height)
         .x_axis_label(x_label)
+        .grid_color(Color32::from_rgb(78, 71, 105))
+        .grid_spacing(30.0..=82.0)
         .custom_y_axes(axes)
         .label_formatter(move |hover| {
             let egui_plot::HoverPosition::NearDataPoint {
@@ -2001,14 +2088,31 @@ fn curve(
                 format!("{name}: {:.3} at {:.3} {x_label}", point.y, point.x)
             })
         })
-        .legend(Legend::default())
         .show(ui, |p| {
-            p.line(Line::new(axis, points).color(ACCENT).width(2.));
-            if !temperatures.is_empty() {
+            if points.len() == 1 {
+                p.points(egui_plot::Points::new(axis, points).radius(5.).color(MINT));
+            } else {
+                p.line(
+                    Line::new(axis, points)
+                        .color(MINT)
+                        .width(2.4)
+                        .fill(0.)
+                        .fill_alpha(0.09),
+                );
+            }
+            if temperatures.len() == 1 {
+                p.points(
+                    egui_plot::Points::new("Temperature °C", temperatures)
+                        .radius(4.)
+                        .color(AMBER),
+                );
+            } else if !temperatures.is_empty() {
                 p.line(Line::new("Temperature °C", temperatures).color(AMBER));
             }
             for phase in phases {
-                if let Some(x) = x_values.get(phase.sample_start) {
+                if phase.sample_start > 0
+                    && let Some(x) = x_values.get(phase.sample_start)
+                {
                     p.vline(VLine::new(&phase.label, *x).color(MUTED));
                 }
             }
@@ -2043,22 +2147,18 @@ fn logo(ui: &mut egui::Ui) {
     ));
     ui.painter().line_segment(
         [origin + egui::vec2(0., 30.), origin + egui::vec2(9., 21.)],
-        egui::Stroke::new(2., ACCENT),
+        egui::Stroke::new(2., MINT),
     );
     ui.painter().line_segment(
         [origin + egui::vec2(28., 28.), origin + egui::vec2(41., 15.)],
-        egui::Stroke::new(2., ACCENT),
+        egui::Stroke::new(2., MINT),
     );
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn screens_render_without_sensors() {
-        let (tx, rx) = mpsc::channel();
-        let mut app = App::state(Preferences::default(), tx, rx);
-        app.discovering = false;
+    pub(super) fn measurement() -> BenchmarkResult {
         let mut result = BenchmarkResult::new(
             Test::MemoryRead,
             Config::default(),
@@ -2084,7 +2184,154 @@ mod tests {
             elapsed_s: Some(0.25),
         });
         result.analysis = analysis::analyze(&result);
-        app.report.results.push(result);
+        result
+    }
+    fn test_app() -> App {
+        let (tx, rx) = mpsc::channel();
+        let mut app = App::state(Preferences::default(), tx, rx);
+        app.discovering = false;
+        app
+    }
+
+    fn attach(app: &mut App) -> Sender<Event> {
+        let (tx, rx) = mpsc::channel();
+        app.active
+            .push(crate::worker::Worker::test_receiver(Test::MemoryRead, rx));
+        tx
+    }
+
+    #[test]
+    fn completed_queue_opens_last_result_and_restores_only_this_run() {
+        let ctx = egui::Context::default();
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("last.json");
+        let mut app = test_app();
+        app.store = Some(snapshot::Store::start(
+            path.clone(),
+            app.tx.clone(),
+            ctx.clone(),
+        ));
+        app.page = Page::Benchmarks;
+        app.report.results.push(measurement());
+        app.run_start = 1;
+        app.queue_total = 2;
+        let first = attach(&mut app);
+        let second = attach(&mut app);
+        first
+            .send(Event::Complete(Box::new(measurement())))
+            .unwrap();
+        app.poll(&ctx);
+        assert!(app.busy() && app.page == Page::Benchmarks);
+        assert!(app.last_run.is_none());
+        second
+            .send(Event::Complete(Box::new(measurement())))
+            .unwrap();
+        app.poll(&ctx);
+        assert!(!app.busy() && app.page == Page::Results);
+        assert_eq!(app.result_index, 2);
+        assert_eq!(app.report.results.len(), 3);
+        drop(app);
+        let mut fresh = test_app();
+        let store = snapshot::Store::start(path.clone(), fresh.tx.clone(), ctx.clone());
+        drop(store);
+        fresh.poll(&ctx);
+        assert!(fresh.restored && fresh.page == Page::Overview);
+        assert_eq!(fresh.report.results.len(), 2);
+        assert_eq!(fresh.result_index, 1);
+        fresh.open_latest();
+        assert!(fresh.page == Page::Results);
+        fresh.hardware.cpu = "New device".into();
+        fresh.request_run(fresh.jobs(vec![Test::MemoryRead]));
+        assert_eq!(fresh.report.hardware.cpu, "New device");
+        assert!(fresh.report.results.is_empty());
+        fresh.pending.clear();
+        let cancelled = attach(&mut fresh);
+        cancelled.send(Event::Cancelled).unwrap();
+        fresh.poll(&ctx);
+        assert!(fresh.page == Page::Results);
+        assert!(fresh.report.results.is_empty());
+        fresh.open_latest();
+        assert_eq!(fresh.report.results.len(), 2);
+        assert_eq!(Report::read(&path).unwrap().results.len(), 2);
+    }
+
+    #[test]
+    fn restored_results_do_not_override_imports_or_new_jobs() {
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        let mut local = Report::new(hardware::Hardware::default());
+        local.results.push(measurement());
+        let mut external = local.clone();
+        external.hardware.cpu = "Imported device".into();
+        app.tx
+            .send(Message::Opened(Box::new(external), false))
+            .unwrap();
+        app.tx
+            .send(Message::Restored(Box::new(local.clone())))
+            .unwrap();
+        app.poll(&ctx);
+        assert!(app.viewing_imported);
+        assert_eq!(app.report.hardware.cpu, "Imported device");
+        app.open_latest();
+        assert!(app.restored && !app.viewing_imported);
+        app.request_run(app.jobs(vec![Test::MemoryRead]));
+        app.pending.clear();
+        app.tx.send(Message::Restored(Box::new(local))).unwrap();
+        app.poll(&ctx);
+        assert!(!app.restored && app.report.results.is_empty());
+    }
+
+    #[test]
+    fn live_and_completed_screens_render_with_one_sample() {
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        let tx = attach(&mut app);
+        let mut m = measurement();
+        m.samples.truncate(1);
+        tx.send(Event::Sample(m.samples[0].clone())).unwrap();
+        for live in [true, false] {
+            if !live {
+                tx.send(Event::Complete(Box::new(m.clone()))).unwrap();
+            }
+            app.poll(&ctx);
+            assert_eq!(app.busy(), live);
+            for (w, h) in [(430., 390.), (820., 600.), (1280., 800.)] {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(w, h),
+                    )),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| app.shell(ui));
+                output.textures_delta.clear();
+                let labels = output
+                    .shapes
+                    .iter()
+                    .filter_map(|shape| match &shape.shape {
+                        egui::Shape::Text(t) => Some(t.galley.text()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>();
+                if live {
+                    assert!(labels.contains(&"LIVE") && labels.contains(&"Stop   Esc"));
+                    assert!(
+                        !labels.contains(&"Overview") && !labels.contains(&"Run all benchmarks")
+                    );
+                } else {
+                    assert!(labels.contains(&"Results") && labels.contains(&"Average"));
+                    assert!(!labels.contains(&"Stop   Esc"));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn screens_render_without_sensors() {
+        let (tx, rx) = mpsc::channel();
+        let mut app = App::state(Preferences::default(), tx, rx);
+        app.discovering = false;
+        app.report.results.push(measurement());
         for scale in [1.0, 1.5, 2.0] {
             let ctx = egui::Context::default();
             ctx.set_pixels_per_point(scale);

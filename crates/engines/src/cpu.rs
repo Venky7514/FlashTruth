@@ -249,7 +249,12 @@ pub fn run(j: &Job, cancel: &Cancellation, emit: &mut dyn FnMut(Event)) -> Resul
         false,
     )?;
     r.implementation = format!(
-        "Rust optimized; {threads} thread(s); dataset v1; {}",
+        "{}; {threads} thread(s); dataset v1; {}",
+        if cfg!(debug_assertions) {
+            "Rust debug"
+        } else {
+            "Rust optimized"
+        },
         if j.test == Test::Simd && cfg!(target_arch = "x86_64") {
             "SSE2 FP64"
         } else {

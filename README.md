@@ -1,6 +1,8 @@
 # FlashTruth
 
-An offline, native Rust hardware measurement utility for Linux and Windows. FlashTruth measures real workloads and keeps results in memory until you explicitly export them. There are no accounts, network services, telemetry, leaderboards or overall scores.
+[Start here](QUICKSTART.txt) for your first test, a guide to the graphs and examples of how to interpret results.
+
+An offline, native Rust hardware measurement utility for Linux and Windows. FlashTruth measures real workloads and automatically keeps the last successful run on this device. Open Results to review it after restarting, or use Settings → Clear saved run to remove the snapshot. Export reports to keep older runs. There are no accounts, network services, telemetry, leaderboards or overall scores.
 
 **Version 0.3.1** includes 47 real benchmark workloads, native Linux and Windows backends, and offline reports. See the [feature coverage](docs/REQUIREMENTS_AUDIT.md), [implementation status](docs/STATUS.md) and [validation](docs/VALIDATION.md) for coverage and remaining physical-platform qualification. Measurements are observations, not device specifications or guarantees of hardware stability.
 

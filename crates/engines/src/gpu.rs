@@ -1,11 +1,20 @@
 use flashtruth_core::*;
 use std::time::{Duration, Instant};
 use wgpu::util::DeviceExt;
-fn instance() -> wgpu::Instance {
-    wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle())
+fn enumerate() -> Vec<wgpu::Adapter> {
+    fn probe(backends: wgpu::Backends) -> Vec<wgpu::Adapter> {
+        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+        desc.backends = backends;
+        let instance = wgpu::Instance::new(desc);
+        pollster::block_on(instance.enumerate_adapters(backends))
+    }
+    // Some headless EGL implementations panic during context creation. Keep
+    // Vulkan and DX12 available in both discovery and the isolated worker.
+    std::panic::catch_unwind(|| probe(wgpu::Backends::all()))
+        .unwrap_or_else(|_| probe(wgpu::Backends::PRIMARY))
 }
 pub fn adapters(memory: &[hardware::GpuMemory]) -> Vec<hardware::Adapter> {
-    pollster::block_on(instance().enumerate_adapters(wgpu::Backends::all()))
+    enumerate()
         .iter()
         .map(|a| {
             let i = a.get_info();
@@ -99,7 +108,7 @@ pub fn run(j: &Job, cancel: &Cancellation, emit: &mut dyn FnMut(Event)) -> Resul
     emit(Event::Phase(
         "Initializing selected GPU and compiling WGSL".into(),
     ));
-    let adapters = pollster::block_on(instance().enumerate_adapters(wgpu::Backends::all()));
+    let adapters = enumerate();
     let adapter = if let Some(key) = &j.config.adapter_key {
         adapters.iter().find(|a| {
             let i = a.get_info();

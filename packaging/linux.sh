@@ -10,7 +10,7 @@ mkdir -p "$stage/root/usr/bin" "$stage/root/usr/share/applications" "$stage/root
 install -m755 target/release/flashtruth "$stage/root/usr/bin/flashtruth"
 install -m644 assets/flashtruth.desktop "$stage/root/usr/share/applications/"
 install -m644 assets/flashtruth.svg "$stage/root/usr/share/icons/hicolor/scalable/apps/"
-install -m644 LICENSE README.md SAFETY.md BENCHMARK_METHODOLOGY.md BUILDING.md ARCHITECTURE.md CONTRIBUTING.md "$stage/root/usr/share/doc/flashtruth/"
+install -m644 LICENSE QUICKSTART.txt README.md SAFETY.md BENCHMARK_METHODOLOGY.md BUILDING.md ARCHITECTURE.md CONTRIBUTING.md "$stage/root/usr/share/doc/flashtruth/"
 mkdir -p "$stage/root/usr/share/doc/flashtruth/docs"
 install -m644 docs/STATUS.md docs/VALIDATION.md docs/REQUIREMENTS_AUDIT.md docs/REFERENCE_VALIDATION.md "$stage/root/usr/share/doc/flashtruth/docs/"
 arch=$(uname -m)

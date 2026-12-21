@@ -18,6 +18,8 @@ VRAM tests reserve at most 80% of an available device budget and one-quarter of 
 
 No destructive storage, extended stress or thermal tests run automatically at startup or in ordinary CI. Optional FFmpeg/rustc workloads use deterministic input and output pipes, no network or output files, a 64 MiB output cap and 60-second helper deadline. Only installed tools are used; the application never installs them.
 
+The latest completed run is automatically saved as one local JSON snapshot in the application data folder. It includes hardware details and measurements. Clear it in Settings before sharing a device. Manual exports are separate.
+
 Results exports exclude usernames, hostnames, serial numbers and identifying mount paths by design. GPU/CPU model names, driver versions and nonidentifying system details remain for reproducibility. Exported reports are user-controlled files. HTML escapes imported text and has no external resources or scripts.
 
 Streaming filesystem workloads (method 4) reserve preparation, a 4 KiB warm-up and measured output against the same cap. Compression reserves an upper bound for gzip expansion rather than risking an over-budget encoded stream. Large file sizes do not allocate equally large RAM buffers. Small-file count is explicit (default 4,096); completed batches are verified before owned files are removed. Native Windows property queries and optional NVML calls are read-only; no power, fan, clock or driver configuration is changed.

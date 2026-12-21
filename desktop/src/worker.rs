@@ -89,6 +89,22 @@ pub struct Worker {
     owned: Option<recovery::OwnedDirectory>,
 }
 impl Worker {
+    #[cfg(test)]
+    pub fn test_receiver(test: Test, rx: Receiver<Event>) -> Self {
+        Self {
+            #[cfg(windows)]
+            job_guard: None,
+            child: None,
+            input: None,
+            rx,
+            test,
+            config: Config::default(),
+            started: Instant::now(),
+            cancelling: None,
+            owned: None,
+        }
+    }
+
     pub fn start(mut job: Job, ctx: eframe::egui::Context) -> Result<Self> {
         let base = if job.test.uses_files() {
             job.directory.clone()

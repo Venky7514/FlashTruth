@@ -219,7 +219,7 @@ fn export_content(r: &Report, path: &Path) -> Result<()> {
         }
         "html" => {
             let mut html = String::from(
-                "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>FlashTruth report</title><style>body{background:#11181d;color:#dbe9ee;font:16px system-ui;max-width:1100px;margin:40px auto;padding:24px}section{background:#1c262d;padding:24px;margin:20px 0;border-radius:8px}h1,h2{color:#58dbcf}td,th{text-align:left;padding:8px}svg{width:100%;height:200px}</style><h1>FlashTruth / session report</h1><p>Local measurements. No overall score.</p>",
+                "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>FlashTruth report</title><style>body{background:#1c1a2b;color:#efeaff;font:16px system-ui;max-width:1100px;margin:40px auto;padding:24px}section{background:#27253a;padding:24px;margin:20px 0;border-radius:16px;border:1px solid #403c56}h1,h2{color:#cba6f7}td,th{text-align:left;padding:8px}summary{cursor:pointer;color:#91c5ff;padding:8px 0}pre{overflow:auto}svg{width:100%;height:auto;background:#151422;border-radius:10px}strong{color:#94e2ca}</style><h1>FlashTruth / session report</h1><p>Compare the same test with matching settings. Start and end use the first and last fifth of readings, with at least one reading each.</p>",
             );
             html.push_str(&format!(
                 "<p>{} · {}</p>",
@@ -227,7 +227,11 @@ fn export_content(r: &Report, path: &Path) -> Result<()> {
                 escape(r.hardware.os.as_deref().unwrap_or("Unavailable"))
             ));
             for b in &r.results {
-                html.push_str(&format!("<section><h2>{}</h2><p>Mean {:.3} {} · median {:.3} · SD {:.3} · {:.2} seconds</p><p>{}</p><svg viewBox=\"0 0 1000 200\" role=\"img\" aria-label=\"Performance over elapsed time\"><polyline fill=\"none\" stroke=\"#58dbcf\" stroke-width=\"2\" points=\"",b.test.name(),b.summary.mean,escape(&b.unit),b.summary.median,b.summary.stddev,b.duration_s,escape(&b.implementation)));
+                html.push_str(&format!(
+                    r##"<section><h2>{}</h2><p>{}</p><strong>{}</strong><p>{}</p><p>Start {:.3} {} · End {:.3} {} · {:.2} seconds</p><svg viewBox="0 0 1000 200" role="img" aria-label="Performance over elapsed time"><polyline fill="none" stroke="#94e2ca" stroke-width="3" stroke-linecap="round" points=""##,
+                    escape(b.test.name()), escape(b.test.purpose()), b.direction(), escape(&b.takeaway()),
+                    b.summary.initial, escape(&b.unit), b.summary.sustained, escape(&b.unit), b.duration_s
+                ));
                 let max = b.summary.max.max(1e-9);
                 for s in &b.samples {
                     html.push_str(&format!(
@@ -236,8 +240,15 @@ fn export_content(r: &Report, path: &Path) -> Result<()> {
                         195. - s.value / max * 185.
                     ));
                 }
-                html.push_str("\"/></svg>");
-                html.push_str(&format!("<p>x: 0–{:.2} seconds · y: 0–{:.3} {} · retention {}</p><p>Initial {:.3} · sustained {:.3} · min {:.3} · max {:.3} · transferred {} bytes · reserved writes {} bytes</p><details><summary>Configuration</summary><pre>{}</pre></details>",b.duration_s,b.summary.max,escape(&b.unit),b.summary.retention_percent.map_or("Unavailable".into(),|v|format!("{v:.1}%")),b.summary.initial,b.summary.sustained,b.summary.min,b.summary.max,b.bytes,b.host_write_bytes,escape(&serde_json::to_string_pretty(&b.config)?)));
+                html.push_str("\"/>");
+                if let [only] = b.samples.as_slice() {
+                    html.push_str(&format!(
+                        r##"<circle cx="{}" cy="{}" r="6" fill="#94e2ca"/>"##,
+                        only.elapsed_s / b.duration_s.max(1e-9) * 1000.,
+                        195. - only.value / max * 185.
+                    ));
+                }
+                html.push_str(&format!("</svg><p>Time from 0 to {:.2} seconds · Scale from 0 to {:.3} {}</p><details><summary>How it works and measurement details</summary><p>{}</p><p>{}</p><p>Mean {:.3} · Median {:.3} · Standard deviation {:.3} · Minimum {:.3} · Maximum {:.3} · Retention {}</p><p>Transferred {} bytes · Reserved writes {} bytes</p><pre>{}</pre></details>",b.duration_s,b.summary.max,escape(&b.unit),escape(b.test.description()),escape(&b.implementation),b.summary.mean,b.summary.median,b.summary.stddev,b.summary.min,b.summary.max,b.summary.retention_percent.map_or("Unavailable".into(),|v|format!("{v:.1}%")),b.bytes,b.host_write_bytes,escape(&serde_json::to_string_pretty(&b.config)?)));
                 if let Some(l) = &b.latency {
                     html.push_str(&format!("<p>Latency (us): min {:.2}; mean {:.2}; P50 {:.2}; P95 {:.2}; P99 {:.2}; P99.9 {:.2}; max {:.2}</p>",l.min_us,l.mean_us,l.p50_us,l.p95_us,l.p99_us,l.p999_us,l.max_us));
                 }
@@ -288,7 +299,7 @@ fn export_png(r: &Report, path: &Path) -> Result<()> {
     let height = 300 * r.results.len().max(1);
     let mut pixels = vec![0u8; width * height * 3];
     for p in pixels.as_chunks_mut::<3>().0 {
-        p.copy_from_slice(&[17, 24, 29]);
+        p.copy_from_slice(&[28, 26, 43]);
     }
     for (i, b) in r.results.iter().enumerate() {
         let max = b.summary.max.max(1e-9);
@@ -296,13 +307,15 @@ fn export_png(r: &Report, path: &Path) -> Result<()> {
         for s in &b.samples {
             let x = (40. + s.elapsed_s / b.duration_s.max(1e-9) * 1120.).clamp(0., 1199.) as usize;
             let y = i * 300 + 260 - (s.value / max * 180.).clamp(0., 180.) as usize;
+            let offset = (y * width + x) * 3;
+            pixels[offset..offset + 3].copy_from_slice(&[148, 226, 202]);
             if let Some((px, py)) = prev {
                 let n = x.abs_diff(px).max(y.abs_diff(py)).max(1);
                 for j in 0..=n {
                     let xx = px as f64 + (x as f64 - px as f64) * j as f64 / n as f64;
                     let yy = py as f64 + (y as f64 - py as f64) * j as f64 / n as f64;
                     let k = (yy as usize * width + xx as usize) * 3;
-                    pixels[k..k + 3].copy_from_slice(&[88, 219, 207]);
+                    pixels[k..k + 3].copy_from_slice(&[148, 226, 202]);
                 }
             }
             prev = Some((x, y));
@@ -316,7 +329,7 @@ fn export_png(r: &Report, path: &Path) -> Result<()> {
             40,
             i * 300 + 12,
             &format!("FLASHTRUTH / {}", b.test.name()),
-            [88, 219, 207],
+            [148, 226, 202],
         );
         draw_text(
             &mut pixels,
@@ -334,7 +347,7 @@ fn export_png(r: &Report, path: &Path) -> Result<()> {
                 b.summary.max,
                 b.unit
             ),
-            [210, 224, 230],
+            [239, 234, 255],
         );
         draw_text(
             &mut pixels,
@@ -346,7 +359,7 @@ fn export_png(r: &Report, path: &Path) -> Result<()> {
                 "Elapsed time: 0 .. {:.2} seconds | initial/last 20% windows | no overall score",
                 b.duration_s
             ),
-            [145, 164, 176],
+            [186, 181, 210],
         );
     }
     let mut encoder = png::Encoder::new(std::fs::File::create(path)?, width as u32, height as u32);
@@ -449,6 +462,10 @@ mod tests {
             export(&r, &p).unwrap();
             assert!(std::fs::metadata(&p).unwrap().len() > 100);
         }
+        let html = std::fs::read_to_string(d.path().join("report.html")).unwrap();
+        assert!(html.contains(Test::MemoryRead.purpose()));
+        assert!(html.contains("16.50 gigabytes per second"));
+        assert!(html.contains("Higher is better"));
         let decoder = png::Decoder::new(std::io::BufReader::new(
             std::fs::File::open(d.path().join("report.png")).unwrap(),
         ));

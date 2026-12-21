@@ -13,7 +13,7 @@ Do not push directly to the upstream repository, merge pull requests or enable a
 
 ## Engineering guidelines
 
-Keep measurements real, bounded, reproducible and explicit about limitations. Do not add networking, telemetry, accounts, persistent benchmark history, a separate CLI, synthetic user-facing results or arbitrary aggregate scores.
+Keep measurements real, bounded, reproducible and explicit about limitations. Do not add networking, telemetry, accounts, unbounded benchmark history, a separate CLI, synthetic user-facing results or arbitrary aggregate scores.
 
 Run formatting, Clippy with warnings denied, all workspace tests and the optimized workspace build. Hardware-dependent smoke tests must remain opt-in, short and write-bounded. Never run sustained write or extended stress tests on a contributor's machine without explicit selection. Do not raise thermal ceilings merely to make a test pass.
 

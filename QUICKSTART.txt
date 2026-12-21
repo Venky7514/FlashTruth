@@ -1,0 +1,59 @@
+FlashTruth   /   Your first measurement
+========================================
+
+1. Save your work and close busy apps. Keep the same power mode and charger
+   state when comparing runs. Use an optimized release build for measurements.
+
+2. Open Benchmarks and choose CPU. Click Run on the single-thread integer
+   test for a first look. Run starts just that row. Run selected starts the
+   checked tests in order. Expand How it works to see what each test counts.
+
+3. Watch the graph. Use Stop or Esc to cancel. When the queue finishes,
+   Results opens automatically. Use the test list to switch measurements.
+   If a test did not finish, open the run log to find out why.
+
+4. Read the values below the graph. The average summarizes all readings.
+   Start and end average the first and last fifth of readings, rounded down
+   with at least one reading each. Short runs can be noisy.
+
+   Speed    Higher is better. A change from 500 to 400 MB/s means the test
+            moved 20% less data per second at the end.
+
+   Delay    Lower is better. A change from 100 to 80 ns per lookup means
+            each lookup took 20% less time.
+
+   Graph    Time runs left to right by default. The left scale shows the
+            selected measurement. Temperature uses the right scale if shown.
+
+   The graph stays in place when you scroll through the readings. Select
+   a row in Tests on the right to switch graphs. In a small window, open
+   Tests above the graph. Use the column menu to compare performance,
+   latency, temperatures or other measurements. Intervals shows each step
+   of the selected test. A dash means the test did not record that value.
+   IOPS counts storage operations per second. Lower latency means less
+   waiting. P99 is the value at or below which 99% of readings fall.
+
+   Compare the same test and settings. A slowdown alone cannot tell you
+   whether heat, background tasks, power limits or caching caused it.
+
+5. Overview keeps the latest completed run locally. Use View results to
+   reopen it. Export before the next run to keep a separate copy.
+   Choose HTML to read offline, JSON to reopen or compare, CSV for a
+   spreadsheet, or PNG for the selected graph. Settings can clear the copy.
+
+Choosing a test
+
+CPU         Calculations, sorting and compression.
+
+GPU         Graphics, calculations and transfers. Check the selected adapter.
+
+Storage     Large files, scattered requests or save delays. Even read tests
+            can create temporary files. Review the folder and write limit.
+
+Memory      Data transfer, lookup delay and checks on allocated memory.
+
+Real-world  Tasks such as image resizing, file copying and database queries.
+            Video encoding needs FFmpeg. Code compilation needs rustc.
+
+Stress tests put sustained load on the machine. They are optional. Check
+SAFETY.md first. No single test certifies the safety or health of a device.

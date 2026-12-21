@@ -65,6 +65,10 @@ impl Benchmark for Engine {
         if r.samples.is_empty() {
             return Err(Error::Safety("No measurement completed within the configured limits; increase the write budget beyond preparation when testing writes.".into()));
         }
+        if cfg!(debug_assertions) {
+            // Compatibility checks include this field, so preview and release runs stay separate.
+            r.implementation.push_str(" · Preview build");
+        }
         r.phases = phases;
         r.telemetry = telemetry;
         r.metadata.insert("Validation".into(),"Workload output checks completed without a reported mismatch; this is not proof of whole-machine stability.".into());
