@@ -12,7 +12,7 @@ use std::{
     sync::mpsc::{self, Receiver, Sender},
     time::Duration,
 };
-const PRODUCT_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-beta.1");
+const PRODUCT_VERSION: &str = env!("FLASHTRUTH_VERSION");
 const MINT: Color32 = Color32::from_rgb(148, 226, 202);
 const SKY: Color32 = Color32::from_rgb(145, 197, 255);
 const ACCENT: Color32 = Color32::from_rgb(203, 166, 247);

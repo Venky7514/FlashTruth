@@ -221,6 +221,9 @@ pub fn run(
         .map(|r| r.implementation.clone())
         .unwrap_or_default();
     r.limitations = results.iter().flat_map(|r| r.limitations.clone()).collect();
+    if job.test == Test::MixedIo {
+        record_mix(&mut r);
+    }
     r.limitations.sort();
     r.limitations.dedup();
     let total_duration: f64 = results.iter().map(|r| r.duration_s).sum();
@@ -293,6 +296,25 @@ pub fn run(
     p.owned.close()?;
     Ok(r)
 }
+// Count completed blocks, excluding preparation writes and uncompleted requests.
+fn record_mix(result: &mut BenchmarkResult) {
+    let block = result.config.block_kib as u64 * 1024;
+    let written: u64 = result.samples.iter().filter_map(|s| s.write_bytes).sum();
+    let read: u64 = result.samples.iter().map(|s| s.bytes).sum::<u64>() - written;
+    for (direction, bytes) in [("Read", read), ("Write", written)] {
+        result
+            .metadata
+            .insert(format!("{direction} bytes"), bytes.to_string());
+        result.metadata.insert(
+            format!("{direction} operations"),
+            (bytes / block).to_string(),
+        );
+    }
+    if (1..100).contains(&result.config.read_percent) && (read == 0 || written == 0) {
+        result.limitations.push("Incomplete mix. Only one I/O direction completed. This sample cannot represent the requested read/write mix.".into());
+    }
+}
+
 fn latency(h: &Histogram<u64>) -> Latency {
     Latency {
         min_us: h.min() as f64 / 1000.,
@@ -830,6 +852,47 @@ fn sample(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mixed_direction_counts_exclude_preparation_and_flag_one_sided_runs() {
+        for (ratio, written, incomplete) in [
+            (50, 0, true),
+            (50, 8192, true),
+            (50, 4096, false),
+            (0, 8192, false),
+            (100, 0, false),
+        ] {
+            let config = Config {
+                block_kib: 4,
+                read_percent: ratio,
+                ..Default::default()
+            };
+            let sample = Sample {
+                elapsed_s: 1.,
+                value: 0.008192,
+                bytes: 8192,
+                operations: 2,
+                write_bytes: Some(written),
+                latency_us: None,
+                temperature_c: None,
+                clock_mhz: None,
+            };
+            let mut r = BenchmarkResult::new(Test::MixedIo, config, "MB/s", false, vec![sample]);
+            r.host_write_bytes = MIB + written;
+            record_mix(&mut r);
+            assert_eq!(
+                r.metadata["Read operations"],
+                ((8192 - written) / 4096).to_string()
+            );
+            assert_eq!(r.metadata["Write operations"], (written / 4096).to_string());
+            assert_eq!(
+                r.limitations
+                    .iter()
+                    .any(|s| s.starts_with("Incomplete mix")),
+                incomplete
+            );
+        }
+    }
+
     #[test]
     fn budget_never_exceeds() {
         let b = WriteBudget::new(10);

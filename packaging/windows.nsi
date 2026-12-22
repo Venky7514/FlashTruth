@@ -1,6 +1,7 @@
 ; Per-user installation; no service, startup task, account or administrator request.
 Unicode true
 !include "MUI2.nsh"
+!define /file BETA "beta-number.txt"
 !ifndef VERSION
 !define VERSION "0.3.1"
 !endif
@@ -9,18 +10,18 @@ Unicode true
 !endif
 Name "FlashTruth"
 !ifndef OUTPUT
-!define OUTPUT "..\dist\FlashTruth-${VERSION}-beta.1-Setup.exe"
+!define OUTPUT "..\dist\FlashTruth-${VERSION}-beta.${BETA}-Setup.exe"
 !endif
 OutFile "${OUTPUT}"
 !define MUI_ICON "..\assets\flashtruth.ico"
 !define MUI_UNICON "..\assets\flashtruth.ico"
-VIProductVersion "${VERSION}.1"
+VIProductVersion "${VERSION}.${BETA}"
 VIAddVersionKey /LANG=1033 "ProductName" "FlashTruth"
 VIAddVersionKey /LANG=1033 "CompanyName" "FlashTruth contributors"
 VIAddVersionKey /LANG=1033 "FileDescription" "FlashTruth per-user installer"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "FlashTruth contributors"
-VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}.1"
-VIAddVersionKey /LANG=1033 "ProductVersion" "${VERSION}-beta.1"
+VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}.${BETA}"
+VIAddVersionKey /LANG=1033 "ProductVersion" "${VERSION}-beta.${BETA}"
 InstallDir "$LOCALAPPDATA\Programs\FlashTruth"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
@@ -97,9 +98,113 @@ Function un.CheckOwnership
     Abort
 FunctionEnd
 
+; Only snapshot paths owned by this package. Never copy or recurse through
+; unrelated user files in an existing installation.
+Var Transaction
+Var PreviousUninstall
+Var PreviousLocation
+Var PreviousVersion
+Var PreviousName
+Var PreviousModify
+Var PreviousRepair
+Var RestoreFailed
+
+!macro ManagedFiles operation
+  !insertmacro ${operation} "$INSTDIR" "FlashTruth.exe"
+  !insertmacro ${operation} "$INSTDIR" "LICENSE"
+  !insertmacro ${operation} "$INSTDIR" "README.md"
+  !insertmacro ${operation} "$INSTDIR" "QUICKSTART.txt"
+  !insertmacro ${operation} "$INSTDIR" "SAFETY.md"
+  !insertmacro ${operation} "$INSTDIR" "BENCHMARK_METHODOLOGY.md"
+  !insertmacro ${operation} "$INSTDIR" "BUILDING.md"
+  !insertmacro ${operation} "$INSTDIR" "ARCHITECTURE.md"
+  !insertmacro ${operation} "$INSTDIR" "CONTRIBUTING.md"
+  !insertmacro ${operation} "$INSTDIR" "docs\STATUS.md"
+  !insertmacro ${operation} "$INSTDIR" "docs\VALIDATION.md"
+  !insertmacro ${operation} "$INSTDIR" "docs\REQUIREMENTS_AUDIT.md"
+  !insertmacro ${operation} "$INSTDIR" "docs\REFERENCE_VALIDATION.md"
+  !insertmacro ${operation} "$INSTDIR" "${OWNER}"
+  !insertmacro ${operation} "$INSTDIR" "Uninstall.exe"
+  !insertmacro ${operation} "$SMPROGRAMS" "FlashTruth.lnk"
+!macroend
+
+!macro BackupFile dir file
+  ${If} ${FileExists} "${dir}\${file}"
+    System::Call 'kernel32::CopyFileW(w "${dir}\${file}", w "$PLUGINSDIR\old\${file}", i 1) i .r0'
+    StrCmp $0 0 backup_failed
+  ${EndIf}
+!macroend
+
+!macro RestoreFile dir file
+  ${If} ${FileExists} "$PLUGINSDIR\old\${file}"
+    System::Call 'kernel32::CopyFileW(w "$PLUGINSDIR\old\${file}", w "${dir}\${file}", i 0) i .r0'
+    ${If} $0 == 0
+      StrCpy $RestoreFailed 1
+    ${EndIf}
+  ${Else}
+    Delete "${dir}\${file}"
+  ${EndIf}
+!macroend
+
+Function BeginInstall
+  InitPluginsDir
+  ClearErrors
+  CreateDirectory "$PLUGINSDIR\old\docs"
+  IfErrors backup_failed
+  !insertmacro ManagedFiles BackupFile
+  ReadRegStr $PreviousUninstall HKCU "${APPKEY}" "UninstallString"
+  ReadRegStr $PreviousLocation HKCU "${APPKEY}" "InstallLocation"
+  ReadRegStr $PreviousVersion HKCU "${APPKEY}" "DisplayVersion"
+  ReadRegStr $PreviousName HKCU "${APPKEY}" "DisplayName"
+  ReadRegDWORD $PreviousModify HKCU "${APPKEY}" "NoModify"
+  ReadRegDWORD $PreviousRepair HKCU "${APPKEY}" "NoRepair"
+  StrCpy $Transaction 1
+  ClearErrors
+  Return
+  backup_failed:
+    SetErrorLevel 3
+    Abort "Cannot back up the existing installation. No application files were changed."
+FunctionEnd
+
+Function Rollback
+  StrCmp $Transaction 1 0 done
+  StrCpy $Transaction 0
+  SetOutPath "$PLUGINSDIR"
+  ClearErrors
+  !insertmacro ManagedFiles RestoreFile
+  ${If} $PreviousUninstall == ""
+    DeleteRegKey HKCU "${APPKEY}"
+    RMDir "$INSTDIR\docs"
+    RMDir "$INSTDIR"
+  ${Else}
+    ${If} $PreviousLocation == ""
+      DeleteRegValue HKCU "${APPKEY}" "InstallLocation"
+    ${Else}
+      WriteRegStr HKCU "${APPKEY}" "InstallLocation" "$PreviousLocation"
+    ${EndIf}
+    WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "$PreviousVersion"
+    WriteRegStr HKCU "${APPKEY}" "DisplayName" "$PreviousName"
+    WriteRegStr HKCU "${APPKEY}" "UninstallString" "$PreviousUninstall"
+    WriteRegDWORD HKCU "${APPKEY}" "NoModify" $PreviousModify
+    WriteRegDWORD HKCU "${APPKEY}" "NoRepair" $PreviousRepair
+  ${EndIf}
+  ${If} ${Errors}
+  ${OrIf} $RestoreFailed == 1
+    DetailPrint "Rollback could not restore every installation record. Check file and registry permissions."
+  ${EndIf}
+  SetErrorLevel 3
+  done:
+FunctionEnd
+
+Function .onInstFailed
+  Call Rollback
+FunctionEnd
+
+AllowSkipFiles off
 Section "FlashTruth"
   SetShellVarContext current
   Call CheckDestination
+  Call BeginInstall
   SetOutPath "$INSTDIR"
   File /oname=FlashTruth.exe "${BINARY}"
   File "..\LICENSE"
@@ -116,18 +221,34 @@ Section "FlashTruth"
   File "..\docs\REQUIREMENTS_AUDIT.md"
   File "..\docs\REFERENCE_VALIDATION.md"
   SetOutPath "$INSTDIR"
-  ClearErrors
+  IfErrors install_failed
   WriteINIStr "$INSTDIR\${OWNER}" "FlashTruth" "Directory" "$INSTDIR"
-  IfErrors 0 +2
-    Abort "Cannot write installation ownership information."
+  IfErrors install_failed
   WriteUninstaller "$INSTDIR\Uninstall.exe"
+  IfErrors install_failed
   CreateShortcut "$SMPROGRAMS\FlashTruth.lnk" "$INSTDIR\FlashTruth.exe"
+  IfErrors install_failed
   WriteRegStr HKCU "${APPKEY}" "InstallLocation" "$INSTDIR"
+  IfErrors install_failed
   WriteRegStr HKCU "${APPKEY}" "DisplayName" "FlashTruth"
-  WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "${VERSION}-beta.1"
+  IfErrors install_failed
+  WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "${VERSION}-beta.${BETA}"
+  IfErrors install_failed
   WriteRegStr HKCU "${APPKEY}" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
+  IfErrors install_failed
   WriteRegDWORD HKCU "${APPKEY}" "NoModify" 1
+  IfErrors install_failed
   WriteRegDWORD HKCU "${APPKEY}" "NoRepair" 1
+  IfErrors install_failed
+  !ifdef TEST_REGISTRATION_FAILURE
+    Goto install_failed
+  !endif
+  StrCpy $Transaction 0
+  Goto install_done
+  install_failed:
+    Call Rollback
+    Abort "FlashTruth installation failed. Check file and registry permissions before retrying."
+  install_done:
 SectionEnd
 Section "Uninstall"
   SetShellVarContext current

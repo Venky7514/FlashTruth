@@ -33,7 +33,7 @@ The compiled application requires no internet connection. Initial dependency dow
 
 ## Development
 
-Run formatting, Clippy, workspace tests and a release build as shown in README. CI runs those checks on Linux and Windows and packages the native application. Local Windows execution cannot be substituted by Linux compilation; successful CI and physical-machine validation are release gates.
+Run formatting, Clippy, workspace tests and a release build as shown in README. Before committing workflow edits, run `actionlint .github/workflows/*.yml` locally. Invalid YAML can prevent GitHub from starting any jobs. CI runs those checks on Linux and Windows and packages the native application. Local Windows execution cannot be substituted by Linux compilation; successful CI and physical-machine validation are release gates.
 
 ## Native packages
 
@@ -49,13 +49,31 @@ python -m pip install --only-binary=:all: --require-hashes -r packaging/requirem
 python scripts/check_windows_distribution.py dist
 ```
 
-The script uses locked dependencies, strips symbols, and remaps build paths only for the Cargo process. It stages a standalone `FlashTruth.exe`, a per-user `FlashTruth-0.3.1-beta.1-Setup.exe` and a portable `SHA256SUMS.txt` under `dist/`. The beta uses Windows file version 0.3.1.1 and product version 0.3.1-beta.1. It shares the existing FlashTruth installation directory, Start menu shortcut and uninstall registration. Use a disposable Windows profile for installation tests.
+The script reads the beta number from `packaging/beta-number.txt`, shared with the Rust desktop, PE resources and NSIS. It uses locked dependencies, strips symbols, and remaps build paths only for the Cargo process. It stages a standalone `FlashTruth.exe`, a per-user `FlashTruth-0.3.1-beta.1-Setup.exe` and a portable `SHA256SUMS.txt` under `dist/`. The beta uses Windows file version 0.3.1.1 and product version 0.3.1-beta.1. It shares the existing FlashTruth installation directory, Start menu shortcut and uninstall registration. Use a disposable Windows profile for installation tests.
 
-`-NoBuild` reuses the executable from `target/release`. It checks the PE architecture, GUI subsystem, icon group, numeric and text version resources, and scans for local paths and debug references. MSVC builds disable PDB output and incremental linking. A privacy rejection reports a rule, encoding and byte offset for string matches without printing the matched data. Keep the scan enabled when troubleshooting. If rejected, rebuild with the normal packaging command. This targeted scan cannot prove the absence of all sensitive data. Review the two executables and the manifest before publication.
+MSVC distribution builds use an explicit target and `+crt-static` so the installed worker can start on Windows 10/11 without a separate Visual C++ Redistributable. The packager rejects direct and delay-loaded VC runtime imports. Windows system libraries such as the Universal CRT remain prerequisites. A plain development build may use a dynamic CRT.
 
-The installer accepts an empty destination or the registered installation with its existing files. New installations record ownership in the installation directory and the per-user registry. The uninstaller checks both records before removing its files. Older installations without an ownership marker require the original matching registration and executables. Use the original uninstaller first if moving to another directory.
+`-NoBuild` uses `target/x86_64-pc-windows-msvc/release` on native x64 MSVC and `target/release` on native GNU, or the target-specific directory when `CARGO_BUILD_TARGET` is set. It checks the PE architecture, GUI subsystem, icon group, numeric and text version resources, and scans for local paths and debug references. MSVC builds disable PDB output and incremental linking. A privacy rejection reports a rule, encoding and byte offset for string matches without printing the matched data. Keep the scan enabled when troubleshooting. If rejected, rebuild with the normal packaging command. This targeted scan cannot prove the absence of all sensitive data. Review the two executables and the manifest before publication.
+
+The installer accepts an empty destination or the registered installation with its existing files. New installations record ownership in the installation directory and the per-user registry. The uninstaller checks both records before removing its files. Older installations without an ownership marker require the original matching registration and executables. Use the original uninstaller first if moving to another directory. Before updating, the installer snapshots the managed files, shortcut and registration. A failed installation attempts rollback. This cannot guarantee recovery if permissions change during setup or power is lost.
 
 Local evaluation builds are unsigned by default. For production distribution use a Windows SDK Developer Prompt with SignTool and supply `-RequireSignature -CertificateThumbprint <thumbprint> -TimestampUrl <HTTPS-RFC3161-URL>`. Use a trusted code-signing certificate from the current user's personal store and an approved timestamp service. The script signs and timestamps a staging copy before embedding it, then signs and timestamps the installer. Verification failures and missing timestamp warnings block output. Do not publish an unsigned build as a signed release.
+
+In a Windows SDK Developer PowerShell with the packaging environment active, list usable certificates and select the intended publisher. Get the RFC 3161 URL from that certificate provider. Keep private keys, tokens and PINs out of the repository.
+
+```powershell
+Get-Command signtool.exe
+Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert | Where-Object HasPrivateKey |
+    Select-Object Subject, Thumbprint, NotAfter
+$thumb = Read-Host "Code signing certificate thumbprint"
+$tsa = Read-Host "Trusted HTTPS RFC 3161 endpoint"
+./packaging/windows.ps1 -RequireSignature -CertificateThumbprint $thumb -TimestampUrl $tsa
+python scripts/check_windows_distribution.py dist
+Get-ChildItem dist/FlashTruth*.exe | ForEach-Object {
+    signtool.exe verify /pa /all /tw /v $_.FullName
+    if ($LASTEXITCODE -ne 0) { throw "Signature verification failed" }
+}
+```
 
 Optional FFmpeg and Rust executables on PATH enable the video/compilation workloads. They are not required for other benchmarks and are never installed by FlashTruth. Builds record compiler/tool versions in results where relevant.
 

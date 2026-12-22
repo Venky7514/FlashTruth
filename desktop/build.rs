@@ -21,14 +21,21 @@ fn main() {
     println!("cargo:rerun-if-changed=../assets/flashtruth.ico");
     println!("cargo:rerun-if-changed=../packaging/windows.rc");
     println!("cargo:rerun-if-env-changed=RC");
+    println!("cargo:rerun-if-changed=../packaging/beta-number.txt");
+    let beta = include_str!("../packaging/beta-number.txt")
+        .trim()
+        .parse::<u16>()
+        .expect("Invalid beta number");
+    let version = env!("CARGO_PKG_VERSION");
+    println!("cargo:rustc-env=FLASHTRUTH_VERSION={version}-beta.{beta}");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    let version = env!("CARGO_PKG_VERSION");
     let rc = include_str!("../packaging/windows.rc")
         .replace("@NUMERIC@", &version.replace('.', ","))
-        .replace("@VERSION@", version);
+        .replace("@VERSION@", version)
+        .replace("@BETA@", &beta.to_string());
     fs::write(out.join("app.rc"), rc).unwrap();
     fs::copy("../assets/flashtruth.ico", out.join("app.ico")).unwrap();
     let msvc = env::var("CARGO_CFG_TARGET_ENV").unwrap() == "msvc";

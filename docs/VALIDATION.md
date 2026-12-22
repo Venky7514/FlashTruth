@@ -4,9 +4,11 @@ FlashTruth 0.3.1 uses benchmark method 4. These checks cover functional behavior
 
 ## Automated checks
 
-Formatting, strict Clippy, 79 default Linux Rust tests and the optimized Linux workspace build passed. The beta core and engine libraries cross-compiled for Windows GNU LLVM. Both Linux package payloads matched the tested binary. Earlier packaging checks covered the Linux desktop launch and Windows installer build. See [build instructions](../BUILDING.md) for platform dependencies.
+Formatting, strict Clippy, 80 default Linux Rust tests and the optimized Linux workspace build passed. The beta core and engine libraries cross-compiled for Windows GNU LLVM. Both Linux package payloads matched the tested binary. Earlier packaging checks covered the Linux desktop launch and Windows installer build. See [build instructions](../BUILDING.md) for platform dependencies.
 
-Two opt-in Linux release suites covered all 47 workloads and 16 edge cases. Assertions included live units, graphics frame times, mixed I/O write accounting, JSON reopening and comparison, active cancellation, parent disconnection, budget rejection and cleanup. These used one-second phases, one CPU thread, 20% intensity, 8 MiB memory settings and at most 4 MiB of write reservations per file test. Storage ran on tmpfs.
+Two opt-in Linux release suites covered all 47 workloads and 17 edge cases. Assertions included live units, graphics frame times, mixed I/O write accounting, JSON reopening and comparison, active cancellation, parent disconnection, budget rejection and cleanup. These used one-second phases, one CPU thread, 20% intensity, 8 MiB memory settings and at most 4 MiB of write reservations per file test. Storage ran on tmpfs.
+
+The 50% mixed control uses seed 2, QD2 and 4 KiB blocks. IOCP and io_uring request a read and a write in the first pair. Check actual completed operation counts separately from preparation writes. A one-sided run at a requested ratio between 0% and 100% reports an incomplete mix and cannot qualify both directions. Keep the observation even when a retry passes.
 
 ## Additional Linux checks
 
@@ -24,7 +26,7 @@ For independent comparisons, see the [fio and STREAM procedure](REFERENCE_VALIDA
 
 ## Windows distribution checks
 
-The Python suite includes eight packaging tests for privacy, build flags, rejection of stale or unsafe inputs and portable checksums. The Windows CI workflow packages with the same command used locally. It tests copies with truncated headers, wrong architecture, missing resources, stale version and embedded debug paths. A separate test on a disposable GitHub-hosted runner checks metadata, SHA-256 digests, installed file identity, shortcut creation, registry values, refusal of an occupied custom folder, user file preservation and removal. The upgrade fixture uses the current payload with an older registration version. It does not qualify migration from every historical release. A run of this workflow is required to confirm the new installer on Windows.
+The Python suite includes nine packaging tests for privacy, build flags, rejection of stale or unsafe inputs and portable checksums. The Windows CI workflow packages with the same command used locally. It tests copies with a VC runtime import, truncated headers, wrong architecture, missing resources, stale version and embedded debug paths. A separate test on a disposable GitHub-hosted runner checks metadata, SHA-256 digests, installed file identity, shortcut creation, registry values, refusal of an occupied custom folder, rollback after simulated registration failure, user file preservation and removal. It starts the installed worker with invalid input and verifies the parser response without starting a benchmark. Confirm the MSVC package in a clean Windows Sandbox without a preinstalled Visual C++ Redistributable before release. The upgrade fixture uses the current payload with an older registration version. It does not qualify migration from every historical release. A run of this workflow is required to confirm the new installer on Windows.
 
 ## GPU guard regression tests
 

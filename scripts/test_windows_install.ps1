@@ -12,7 +12,8 @@ foreach ($path in @($install, $key, $link)) {
 }
 $app = Get-Item dist/FlashTruth.exe
 $version = $app.VersionInfo.ProductVersion
-if ($version -notmatch '^\d+\.\d+\.\d+-beta\.1$') { throw "Wrong executable metadata" }
+$beta = (Get-Content -Raw packaging/beta-number.txt).Trim()
+if ($version -notmatch '^\d+\.\d+\.\d+-beta\.\d+$' -or !$version.EndsWith("-beta.$beta")) { throw "Wrong executable metadata" }
 $setup = Get-Item "dist/FlashTruth-$version-Setup.exe"
 if ($setup.VersionInfo.ProductVersion -ne $version) { throw "Wrong installer metadata" }
 $manifest = @(Get-Content dist/SHA256SUMS.txt)
@@ -25,7 +26,29 @@ function Invoke-Installer([string]$File) {
     $process = Start-Process -FilePath $File -ArgumentList "/S" -PassThru
     if (!$process.WaitForExit(60000) -or $process.ExitCode -ne 0) { throw "Installer failed" }
 }
+function Assert-WorkerStartup([string]$Path) {
+    # Malformed input exercises the loader and parser without running a workload.
+    $start = [Diagnostics.ProcessStartInfo]::new($Path, "--internal-worker")
+    $start.UseShellExecute = $false
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardError = $true
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        $process.StandardInput.WriteLine("!")
+        $process.StandardInput.Close()
+        if (!$process.WaitForExit(10000)) {
+            $process.Kill()
+            throw "Installed worker timed out"
+        }
+        if ($process.ExitCode -ne 1 -or $process.StandardError.ReadToEnd() -notmatch "expected value at line 1 column 1") {
+            throw "Installed worker failed loader or parser check (exit $($process.ExitCode))"
+        }
+    } finally {
+        $process.Dispose()
+    }
+}
 function Assert-Installed([string]$ExpectedVersion) {
+    Assert-WorkerStartup "$install\FlashTruth.exe"
     if ((Get-ItemProperty $key).InstallLocation -ne $install) { throw "Incorrect install directory" }
     if ((Get-ItemProperty $key).DisplayVersion -ne $ExpectedVersion) { throw "Incorrect registry version" }
     if (!(Test-Path $link) -or !(Test-Path "$install\Uninstall.exe")) { throw "Missing shortcut or uninstaller" }
@@ -48,10 +71,28 @@ $fixture = Join-Path $env:RUNNER_TEMP "FlashTruth-fixture.exe"
 $nsis = Join-Path ${env:ProgramFiles(x86)} "NSIS\makensis.exe"
 & $nsis "/DVERSION=0.3.0" "/DBINARY=$($app.FullName)" "/DOUTPUT=$fixture" packaging/windows.nsi
 if ($LASTEXITCODE) { throw "Could not create upgrade fixture" }
+# Use a separate non-distributable installer to exercise the failure path.
+$failure = Join-Path $env:RUNNER_TEMP "FlashTruth-rollback.exe"
+& $nsis "/DTEST_REGISTRATION_FAILURE" "/DVERSION=0.3.2" "/DBINARY=$($app.FullName)" "/DOUTPUT=$failure" packaging/windows.nsi
+if ($LASTEXITCODE) { throw "Could not create rollback fixture" }
+function Assert-FailedInstall {
+    $process = Start-Process -FilePath $failure -ArgumentList "/S" -PassThru
+    if (!$process.WaitForExit(60000) -or $process.ExitCode -eq 0) { throw "Registration failure went unnoticed" }
+}
+Assert-FailedInstall
+if ((Test-Path $key) -or (Test-Path $link) -or (Test-Path "$install\FlashTruth.exe")) {
+    throw "Failed install left files or registration behind"
+}
 Invoke-Installer $fixture
-Assert-Installed "0.3.0-beta.1"
+Assert-Installed "0.3.0-beta.$beta"
 $sentinel = Join-Path $install "user-file.txt"
 Set-Content $sentinel "preserve"
+$oldFiles = Get-ChildItem -File -Force -Recurse $install | Get-FileHash
+Assert-FailedInstall
+Assert-Installed "0.3.0-beta.$beta"
+foreach ($old in $oldFiles) {
+    if ((Get-FileHash -LiteralPath $old.Path).Hash -ne $old.Hash) { throw "Upgrade rollback changed a previous file" }
+}
 Invoke-Installer $setup.FullName
 Assert-Installed $version
 # A copy of the uninstaller in an unrelated folder must leave both folders intact.

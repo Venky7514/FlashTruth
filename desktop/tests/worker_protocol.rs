@@ -245,6 +245,7 @@ fn bounded_edge_cases() {
         (Test::RandomWrite, 16, 64, true, 70, 1),
         (Test::MixedIo, 4, 2, true, 0, 1),
         (Test::MixedIo, 4, 2, true, 100, 1),
+        (Test::MixedIo, 4, 2, true, 50, 1),
         (Test::SequentialRead, 4, 2, false, 70, 2),
         (Test::FileCopy, 4, 1, false, 70, 1),
         (Test::SmallFiles, 4, 1, false, 70, 1),
@@ -255,6 +256,10 @@ fn bounded_edge_cases() {
         config.queue_depth = depth;
         config.direct = direct;
         config.read_percent = ratio;
+        if test == Test::MixedIo && ratio == 50 {
+            // First IOCP/io_uring submission pair is a read and a write.
+            config.seed = 2;
+        }
         config.iterations = iterations;
         let single_read = depth == 1 && matches!(test, Test::SequentialRead | Test::RandomRead);
         if single_read {
@@ -303,7 +308,16 @@ fn bounded_edge_cases() {
                 );
             }
             if test == Test::MixedIo {
-                assert_eq!(written, if ratio == 100 { 0 } else { r.bytes });
+                if ratio == 50 {
+                    assert!(written > 0 && written < r.bytes);
+                } else {
+                    assert_eq!(written, if ratio == 100 { 0 } else { r.bytes });
+                }
+                assert_eq!(r.metadata["Write operations"], (written / 4096).to_string());
+                assert_eq!(
+                    r.metadata["Read operations"],
+                    ((r.bytes - written) / 4096).to_string()
+                );
             }
             assert!(r.achieved_queue_depth.unwrap() <= depth as f64 + 0.01);
             let latency = r.latency.as_ref().unwrap();

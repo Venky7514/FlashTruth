@@ -58,6 +58,9 @@ class PackageTests(unittest.TestCase):
                 patch.object(package.subprocess, "run") as run:
             package.build()
         env = run.call_args.kwargs["env"]
+        args = run.call_args.args[0]
+        self.assertEqual(args[args.index("--target")+1], "x86_64-pc-windows-msvc")
+        self.assertIn("-Ctarget-feature=+crt-static", env["CARGO_ENCODED_RUSTFLAGS"].split(chr(31)))
         self.assertEqual(env["CARGO_PROFILE_RELEASE_DEBUG"], "false")
         self.assertIn("-Clink-arg=/DEBUG:NONE", env["CARGO_ENCODED_RUSTFLAGS"].split(chr(31)))
 
@@ -93,3 +96,12 @@ class PackageTests(unittest.TestCase):
         self.assertIn("/tr", signing.args[0])
         self.assertIn("/tw", verifying.args[0])
         self.assertTrue(signing.kwargs["check"] and verifying.kwargs["check"])
+
+    def test_runtime_dependencies_in_normal_and_delayed_imports(self):
+        from types import SimpleNamespace as Fields
+        for name in ("DIRECTORY_ENTRY_IMPORT", "DIRECTORY_ENTRY_DELAY_IMPORT"):
+            for dll in (b"VCRUNTIME140.dll", b"vcruntime140_1.DLL", b"MSVCP140_ATOMIC_WAIT.dll"):
+                with self.subTest(name=name, dll=dll), self.assertRaisesRegex(ValueError, "runtime dependency"):
+                    package.check_runtime_imports(Fields(**{name: [Fields(dll=dll)]}))
+        package.check_runtime_imports(Fields(DIRECTORY_ENTRY_IMPORT=[
+            Fields(dll=dll) for dll in (b"ucrtbase.dll", b"msvcrt.dll", b"msvcp_win.dll", b"kernel32.dll")]))
