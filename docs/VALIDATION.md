@@ -22,6 +22,58 @@ The GPU and filesystem suite requires starting readings below 60 °C and stops a
 
 For independent comparisons, see the [fio and STREAM procedure](REFERENCE_VALIDATION.md).
 
+## Native Windows smoke qualification
+
+The supplied 0.3.1 package passed a limited smoke test on Windows 11 Pro (build 26300, x86-64, NTFS). The supplied installer and executable were unsigned. The installed executable matched the supplied standalone binary by SHA-256. The tested installer SHA-256 was `2a73331cfa1eb8ffe943a842b9c0616a92e4f81e6305b69793cce31509932191`.
+
+| Check | Result |
+| --- | --- |
+| Installation and launch | Silent NSIS install exited successfully under a non-elevated account. The per-user uninstall entry showed 0.3.1 and the Start menu shortcut launched the installed app. |
+| UI and benchmark | Memory read completed with live samples, a results graph and zero reported host writes. The NTFS result and its graph reopened from the saved run after exiting and relaunching. |
+| NTFS storage | The confirmation showed the selected test directory and a 2 MiB cap. Dismissing it left the directory untouched. The confirmed sequential read completed using direct I/O and native IOCP at queue depth 2 with 4 KiB blocks. It reported exactly 1 MiB of preparation writes and removed its temporary files. A preexisting sentinel in the test directory was unchanged. |
+| Active cancellation | The installed worker was sent `cancel` after its first sequential-read I/O sample. It emitted one `Cancelled` terminal event and exited in 0.4 seconds after the command. The worker directory was empty and the saved result was unchanged. This test used a 1 MiB write cap. |
+| Reports | JSON reopened as an imported report and self-comparison showed a 0.0% difference. CSV contained both runs and their sample units, HTML contained both results, and the selected graph decoded as a 1200 × 300 PNG. |
+| GPU discovery | Vulkan and DX12 enumerated both the Intel UHD Graphics and NVIDIA GeForce RTX 3050 Laptop GPU. GPU workloads were deferred. FlashTruth reported no readable temperatures, and `nvidia-smi` reported 67 °C at 0% utilization throughout a 30-second cooldown with FlashTruth closed, above the below-60 °C start criterion used for hardware GPU qualification. |
+| Uninstall | Silent NSIS uninstall exited successfully and removed the install directory, Start menu shortcut and HKCU uninstall entry. The saved result, preferences and exported reports were unchanged by uninstall. |
+
+The completed workloads used one-second runs, one configured CPU thread, 10% requested duty, an 8 MiB memory setting and a 69 °C configured ceiling. Active cancellation used a two-second maximum measurement phase. The two file-based checks had a combined cap of 3 MiB of benchmark host writes. FlashTruth did not report usable thermal readings for this run. Treat these results as functional checks only.
+
+### Windows NVIDIA follow-up
+
+The Windows sensor implementation now queries the optional System32 NVML driver for each NVIDIA GPU. It skips devices that cannot supply a reading. The supplied 0.3.1 binaries predate this source change.
+
+On the RTX 3050 Laptop GPU, three consecutive sensor queries returned 66 °C, matching the surrounding `nvidia-smi` readings. A Windows GNU preview worker configured with a 40 °C ceiling refused a memory job before measurement and identified NVIDIA GPU 0 (NVML). All 37 Windows core library tests passed.
+
+On 2026-12-22, the first DX12 attempt started at 59 °C and the external guard stopped it at 60 °C. After further cooling, the rebuilt Windows GNU preview passed both one-second `GpuCompute` checks at 10% requested intensity. Each run had a fresh preflight reading and a 60 °C worker ceiling.
+
+| Backend | Start | Observed peak | Valid samples | Benchmark host writes | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Vulkan | 57 °C | 58 °C | 4 | 0 bytes | Pass |
+| DX12 retry | 57 °C | 58 °C | 4 | 0 bytes | Pass |
+
+Both completed runs reported the requested adapter and backend, returned positive finite measurements and NVML telemetry, and left the worker directory empty.
+
+After a native build finishes and the machine cools, use the exact adapter name reported by `nvidia-smi` with the rebuilt executable. For example, in PowerShell run
+
+```powershell
+python scripts/qualify_windows_gpu.py .\target\debug\flashtruth.exe "NVIDIA GeForce RTX 3050 Laptop GPU"
+```
+
+The check requests one second of compute at 10% intensity on DX12 and Vulkan, with a fresh temperature check before each worker. It requires all reported NVIDIA GPUs to be below 60 °C, sets the worker ceiling to 60 °C and checks the selected backend, samples, NVML telemetry and zero benchmark host writes. Use `--backend Vulkan` or `--backend Dx12` to run one case. Preview builds are suitable for functional checks only.
+
+### Installed optimized Windows build
+
+On 2026-12-22 the Windows GNU optimized 0.3.1 rebuild with NVML support was packaged with NSIS 3.12. The per-user installation registered version 0.3.1 and its uninstaller. The installed binary matched the optimized executable byte for byte. Launching from the Start menu showed NVIDIA GPU 0 (NVML) at 64 °C, matching the driver reading at launch.
+
+After cooldown, the installed executable passed both one-second compute checks on the RTX 3050 Laptop GPU with 10% requested intensity and a 60 °C ceiling. Each worker had a separate temperature preflight, returned valid NVML telemetry and left its temporary directory empty.
+
+| Backend | Start | Observed peak | Valid samples | Benchmark host writes |
+| --- | ---: | ---: | ---: | ---: |
+| DX12 | 58 °C | 59 °C | 4 | 0 bytes |
+| Vulkan | 57 °C | 58 °C | 4 | 0 bytes |
+
+The tested executable SHA-256 was `6904796f9ca3e2a1856f4ce97e44767ef853fe160cf2fe054446e01e7d166800`. The installer SHA-256 was `e9fd4751523c3f7fba0883a8805a1f82d5066a1cce0cd8a7116d8944b08e9b4b`.
+
 ## Outstanding qualification
 
-Native Windows launch, MSVC linking, installation and removal, DX12, physical drive disconnection, additional device and filesystem combinations, sensor calibration, screen readers, multi-monitor layouts and extended stability still require dedicated validation.
+Native MSVC linking, Windows GPU workloads beyond compute, physical drive disconnection, additional device and filesystem combinations, sensor calibration, screen readers, multi-monitor layouts and extended stability still require dedicated validation.

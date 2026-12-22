@@ -3,6 +3,9 @@
 mod linux;
 #[cfg(target_os = "linux")]
 mod nvml;
+#[cfg(windows)]
+#[path = "platform/nvml_windows.rs"]
+mod nvml;
 pub mod smart;
 pub mod smbios;
 #[cfg(windows)]
@@ -178,11 +181,11 @@ pub fn memory_filesystem(path: &std::path::Path) -> bool {
     }
 }
 pub fn gpu_sensors() -> Vec<crate::hardware::Sensor> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     {
         nvml::sensors()
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         vec![]
     }
