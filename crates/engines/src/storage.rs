@@ -310,7 +310,7 @@ fn record_mix(result: &mut BenchmarkResult) {
             (bytes / block).to_string(),
         );
     }
-    if (1..100).contains(&result.config.read_percent) && (read == 0 || written == 0) {
+    if result.incomplete_mix() {
         result.limitations.push("Incomplete mix. Only one I/O direction completed. This sample cannot represent the requested read/write mix.".into());
     }
 }

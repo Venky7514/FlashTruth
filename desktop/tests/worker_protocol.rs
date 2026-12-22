@@ -165,7 +165,7 @@ fn all_real_workloads() {
             );
             std::thread::sleep(std::time::Duration::from_secs(1));
         }
-        let c = Config {
+        let mut c = Config {
             seconds: 1,
             iterations: 1,
             threads: 1,
@@ -179,6 +179,11 @@ fn all_real_workloads() {
             vram_mib: Some(8),
             ..Default::default()
         };
+        if test == Test::MixedIo {
+            // Exercise both directions even if the short run completes only one pair.
+            c.read_percent = 50;
+            c.seed = 2;
+        }
         let events = invoke(test, c, false);
         let complete = events.iter().find_map(|e| {
             if let Event::Complete(r) = e {
@@ -217,7 +222,8 @@ fn all_real_workloads() {
                     .zip(&r.samples)
                     .all(|(a, b)| a.write_bytes == b.write_bytes)
             );
-            assert!(reports::compare(&report, &restored)[0].compatible);
+            assert!(!r.incomplete_mix(), "one-sided mixed I/O smoke result");
+            assert!(matches!(reports::compare(&report, &restored).as_slice(), [c] if c.compatible));
             println!(
                 "{:?}: {:.3} {} · {} samples",
                 test,

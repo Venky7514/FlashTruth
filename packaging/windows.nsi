@@ -40,9 +40,16 @@ SetCompressor /SOLID lzma
 
 ; Run in the section as well as for silent installs, after /D or a custom
 ; directory has been resolved. Never overwrite a different installation.
+Var PreviousRegistration
 Function CheckDestination
-  ReadRegStr $0 HKCU "${APPKEY}" "UninstallString"
-  ${If} $0 != ""
+  ; Only ERROR_FILE_NOT_FOUND proves this is a fresh installation. An
+  ; unreadable or partial entry (even an empty key) belongs to its owner.
+  StrCpy $PreviousRegistration 0
+  System::Call 'advapi32::RegOpenKeyExW(p 0x80000001, w "${APPKEY}", i 0, i 1, *p .r1) i .r0'
+  ${If} $0 == 0
+    System::Call 'advapi32::RegCloseKey(p r1)'
+    StrCpy $PreviousRegistration 1
+    ReadRegStr $0 HKCU "${APPKEY}" "UninstallString"
     ${If} $0 != '$\"$INSTDIR\Uninstall.exe$\"'
       Goto occupied
     ${EndIf}
@@ -62,6 +69,7 @@ Function CheckDestination
     Return
   ${EndIf}
 
+  StrCmp $0 2 0 occupied
   IfFileExists "$SMPROGRAMS\FlashTruth.lnk" occupied
   IfFileExists "$INSTDIR\*.*" 0 empty
   FindFirst $0 $1 "$INSTDIR\*.*"
@@ -152,12 +160,18 @@ Function BeginInstall
   CreateDirectory "$PLUGINSDIR\old\docs"
   IfErrors backup_failed
   !insertmacro ManagedFiles BackupFile
-  ReadRegStr $PreviousUninstall HKCU "${APPKEY}" "UninstallString"
-  ReadRegStr $PreviousLocation HKCU "${APPKEY}" "InstallLocation"
-  ReadRegStr $PreviousVersion HKCU "${APPKEY}" "DisplayVersion"
-  ReadRegStr $PreviousName HKCU "${APPKEY}" "DisplayName"
-  ReadRegDWORD $PreviousModify HKCU "${APPKEY}" "NoModify"
-  ReadRegDWORD $PreviousRepair HKCU "${APPKEY}" "NoRepair"
+  ${If} $PreviousRegistration == 1
+    ; Require a complete snapshot before changing an existing registration.
+    ; Legacy installations may omit InstallLocation.
+    ReadRegStr $PreviousLocation HKCU "${APPKEY}" "InstallLocation"
+    ClearErrors
+    ReadRegStr $PreviousUninstall HKCU "${APPKEY}" "UninstallString"
+    ReadRegStr $PreviousVersion HKCU "${APPKEY}" "DisplayVersion"
+    ReadRegStr $PreviousName HKCU "${APPKEY}" "DisplayName"
+    ReadRegDWORD $PreviousModify HKCU "${APPKEY}" "NoModify"
+    ReadRegDWORD $PreviousRepair HKCU "${APPKEY}" "NoRepair"
+    IfErrors backup_failed
+  ${EndIf}
   StrCpy $Transaction 1
   ClearErrors
   Return
@@ -172,7 +186,7 @@ Function Rollback
   SetOutPath "$PLUGINSDIR"
   ClearErrors
   !insertmacro ManagedFiles RestoreFile
-  ${If} $PreviousUninstall == ""
+  ${If} $PreviousRegistration == 0
     DeleteRegKey HKCU "${APPKEY}"
     RMDir "$INSTDIR\docs"
     RMDir "$INSTDIR"

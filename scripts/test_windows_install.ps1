@@ -66,6 +66,24 @@ $blocked = Start-Process -FilePath $setup.FullName -ArgumentList "/S /D=$occupie
 if (!$blocked.WaitForExit(60000) -or $blocked.ExitCode -eq 0) { throw "Accepted occupied folder" }
 if ((Get-FileHash $fixtureFile).Hash -ne $before -or @(Get-ChildItem -Force $occupied).Count -ne 1 -or
     (Test-Path $key) -or (Test-Path $link)) { throw "Refused install modified existing data" }
+# The initial preflight proved this disposable profile had no product key.
+# Refuse empty, partially populated and explicitly empty uninstall records.
+New-Item -Path $key | Out-Null
+try {
+    foreach ($stage in 0..2) {
+        if ($stage -eq 1) { New-ItemProperty $key -Name DisplayName -Value "Preserve me" | Out-Null }
+        if ($stage -eq 2) { New-ItemProperty $key -Name UninstallString -Value "" | Out-Null }
+        $blocked = Start-Process -FilePath $setup.FullName -ArgumentList "/S" -PassThru
+        if (!$blocked.WaitForExit(60000) -or $blocked.ExitCode -ne 2) { throw "Accepted incomplete registration" }
+        $record = Get-Item -LiteralPath $key
+        if ($record.ValueCount -ne $stage -or ($stage -ge 1 -and $record.GetValue("DisplayName") -cne "Preserve me") -or
+            ($stage -eq 2 -and $record.GetValue("UninstallString") -cne "") -or (Test-Path $install) -or (Test-Path $link)) {
+            throw "Refused installation modified the incomplete registration or created files"
+        }
+    }
+} finally {
+    Remove-Item -LiteralPath $key
+}
 # Exercise an in-place upgrade using an older registration with the current payload.
 $fixture = Join-Path $env:RUNNER_TEMP "FlashTruth-fixture.exe"
 $nsis = Join-Path ${env:ProgramFiles(x86)} "NSIS\makensis.exe"

@@ -452,9 +452,10 @@ impl App {
                 "Processor",
                 h.cpu.clone(),
                 format!(
-                    "{} cores  ·  {} threads  ·  {}",
-                    h.physical_cores.map_or("Unknown".into(), |n| n.to_string()),
-                    h.logical_threads,
+                    "{}  ·  {}  ·  {}",
+                    h.physical_cores
+                        .map_or("Unknown core count".into(), |n| count_label(n, "core")),
+                    count_label(h.logical_threads, "thread"),
                     h.architecture
                 ),
             ),
@@ -756,7 +757,7 @@ impl App {
     }
 }
 
-fn count_label(n: usize, name: &str) -> String {
+pub(super) fn count_label(n: usize, name: &str) -> String {
     format!("{n} {name}{}", if n == 1 { "" } else { "s" })
 }
 
@@ -862,6 +863,9 @@ fn overview_matches_only_unambiguous_opengl_views() {
 
 #[test]
 fn overview_count_labels() {
+    assert_eq!(count_label(1, "thread"), "1 thread");
+    assert_eq!(count_label(1, "reading"), "1 reading");
+    assert_eq!(count_label(2, "thread"), "2 threads");
     assert_eq!(count_label(1, "volume"), "1 volume");
     assert_eq!(count_label(1, "observation"), "1 observation");
     assert_eq!(count_label(0, "volume"), "0 volumes");

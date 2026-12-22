@@ -287,6 +287,7 @@ impl Table {
             table.show_rows(ui, 54., results.len(), |ui, rows| {
                 for i in rows {
                     let r = &results[i];
+                    let incomplete = r.incomplete_mix();
                     let response =
                         ui.add_sized([width, 54.], egui::Button::selectable(i == selected, ""));
                     response.widget_info(|| {
@@ -294,7 +295,7 @@ impl Table {
                             egui::Role::Button,
                             true,
                             i == selected,
-                            r.test.name(),
+                            if incomplete { "Mixed random I/O · Incomplete mix" } else { r.test.name() },
                         )
                     });
                     if response.clicked() {
@@ -321,10 +322,15 @@ impl Table {
                     p.text(
                         name.left_bottom(),
                         egui::Align2::LEFT_BOTTOM,
-                        &r.unit,
+                        if incomplete { "Incomplete mix" } else { &r.unit },
                         egui::FontId::monospace(12.),
-                        MUTED,
+                        if incomplete { AMBER } else { MUTED },
                     );
+                    if incomplete {
+                        paint(ui, rect, 0.99, "Excluded", AMBER);
+                        response.on_hover_text("Only one I/O direction completed. Select this row to inspect the measurements.");
+                        continue;
+                    }
                     let [v, w] = cells(r, self.view);
                     paint(ui, rect, 0.73, &v, MINT);
                     paint(ui, rect, 0.99, &w, if self.view == 0 { AMBER } else { SKY });

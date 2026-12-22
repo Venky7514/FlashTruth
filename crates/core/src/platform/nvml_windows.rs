@@ -47,7 +47,7 @@ fn query() -> Option<Vec<Sensor>> {
                 if handle(index, &mut device) == 0
                     && !device.is_null()
                     && temperature(device, 0, &mut value) == 0
-                    && value < 200
+                    && super::valid_nvml_temperature(value)
                 {
                     readings.push(Sensor {
                         label: format!("NVIDIA GPU {index} (NVML)"),

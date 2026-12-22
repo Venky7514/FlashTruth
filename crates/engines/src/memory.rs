@@ -130,9 +130,10 @@ pub fn run(j: &Job, cancel: &Cancellation, emit: &mut dyn FnMut(Event)) -> Resul
         lower,
     )?;
     r.implementation = format!(
-        "{} KiB working set; {} threads (pointer chase and allocation are single-threaded)",
+        "{} KiB working set; {} thread{} (pointer chase and allocation are single-threaded)",
         j.config.working_set_bytes() / 1024,
-        j.config.threads
+        j.config.threads,
+        if j.config.threads == 1 { "" } else { "s" }
     );
     r.limitations.push("Copy bandwidth counts payload bytes once; physical memory traffic may be higher. Working sets may reside in cache. In-OS integrity testing covers only this process's allocation, not all installed RAM, ECC paths or firmware reservations.".into());
     Ok(r)

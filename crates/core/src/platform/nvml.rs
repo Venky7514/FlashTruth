@@ -58,7 +58,7 @@ pub fn memory(bus: &str) -> Option<Reading> {
                 b"nvmlDeviceGetTemperature\0",
             ) {
                 let mut value = 0;
-                if query(device, 0, &mut value) == 0 && value < 200 {
+                if query(device, 0, &mut value) == 0 && super::valid_nvml_temperature(value) {
                     temperature = Some(value as f32);
                 }
             }

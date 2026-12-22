@@ -1247,7 +1247,9 @@ impl App {
             }
             let r = &self.report.results[self.result_index];
             ui.label(RichText::new(r.test.name()).strong().size(19.));
-            if ui.available_width() > 120. {
+            if r.incomplete_mix() {
+                ui.colored_label(AMBER, "Incomplete mix · Only reads or only writes finished. Excluded from comparisons.");
+            } else if ui.available_width() > 120. {
                 ui.colored_label(MINT, r.direction());
             }
         });
@@ -1394,8 +1396,8 @@ impl App {
             );
         }
         egui::CollapsingHeader::new(format!(
-            "Statistics and test details  ·  {} readings",
-            r.samples.len()
+            "Statistics and test details  ·  {}",
+            count_label(r.samples.len(), "reading")
         ))
         .show(ui, |ui| {
             ui.colored_label(MUTED, &r.implementation);
@@ -1404,10 +1406,10 @@ impl App {
         egui::CollapsingHeader::new("Recorded hardware").show(ui, |ui| {
             let h = &self.report.hardware;
             ui.label(format!(
-                "{} · {} · {} logical threads · {:.1} GiB RAM",
+                "{} · {} · {} · {:.1} GiB RAM",
                 h.os.as_deref().unwrap_or("OS unavailable"),
                 h.cpu,
-                h.logical_threads,
+                count_label(h.logical_threads, "logical thread"),
                 h.memory_bytes as f64 / (1024. * MIB as f64)
             ));
             for a in &h.adapters {
@@ -1487,7 +1489,7 @@ impl App {
         for f in &r.findings {
             finding(ui, f);
         }
-        egui::CollapsingHeader::new("Configuration & measurement limitations").show(ui,|ui|{ui.monospace(format!("{} s × {} · {} threads · {} KiB working set · QD{} · {} KiB blocks · seed {}",r.config.seconds,r.config.iterations,r.config.threads,r.config.working_set_bytes()/1024,r.config.queue_depth,r.config.block_kib,r.config.seed));for l in &r.limitations{ui.label(l);}ui.label(format!("File {} MiB · {} small files · budget {} MiB · read {}% · direct requested {} · verification {} · duty {}% · thermal ceiling {} °C · {}×{}",r.config.file_mib,r.config.file_count,r.config.write_budget_mib,r.config.read_percent,r.config.direct,r.config.verify,r.config.intensity,r.config.thermal_limit_c,r.config.resolution[0],r.config.resolution[1]));ui.label("Initial and sustained windows: first and last 20% of samples. Outliers are retained. For short runs these windows have limited statistical confidence.");});
+        egui::CollapsingHeader::new("Configuration & measurement limitations").show(ui,|ui|{ui.monospace(format!("{} s × {} · {} · {} KiB working set · QD{} · {} KiB blocks · seed {}",r.config.seconds,r.config.iterations,count_label(r.config.threads,"thread"),r.config.working_set_bytes()/1024,r.config.queue_depth,r.config.block_kib,r.config.seed));for l in &r.limitations{ui.label(l);}ui.label(format!("File {} MiB · {} · budget {} MiB · read {}% · direct requested {} · verification {} · duty {}% · thermal ceiling {} °C · {}×{}",r.config.file_mib,count_label(r.config.file_count as usize,"small file"),r.config.write_budget_mib,r.config.read_percent,r.config.direct,r.config.verify,r.config.intensity,r.config.thermal_limit_c,r.config.resolution[0],r.config.resolution[1]));ui.label("Initial and sustained windows: first and last 20% of samples. Outliers are retained. For short runs these windows have limited statistical confidence.");});
         egui::CollapsingHeader::new("Scaling experiment view").show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 for (i, label) in ["Working set", "Threads", "Queue depth", "Block size"]
@@ -1522,7 +1524,9 @@ impl App {
                 .results
                 .iter()
                 .filter(|other| {
-                    other.test == r.test
+                    !r.incomplete_mix()
+                        && !other.incomplete_mix()
+                        && other.test == r.test
                         && other.version == r.version
                         && normalize(&other.config) == normalize(&r.config)
                 })
@@ -1553,10 +1557,10 @@ impl App {
                 if base[1] > 0. {
                     for p in &points {
                         ui.label(format!(
-                            "{:.0} threads: relative efficiency {:.1}% (baseline {:.0} threads)",
-                            p[0],
+                            "{} · relative efficiency {:.1}% (baseline {})",
+                            count_label(p[0] as usize, "thread"),
                             p[1] / base[1] * base[0] / p[0] * 100.,
-                            base[0]
+                            count_label(base[0] as usize, "thread")
                         ));
                     }
                 }
@@ -1602,6 +1606,18 @@ impl App {
         if let Some(other) = &self.comparison {
             ui.separator();
             ui.heading("Comparison · imported minus current");
+            if self
+                .report
+                .results
+                .iter()
+                .chain(&other.results)
+                .any(BenchmarkResult::incomplete_mix)
+            {
+                ui.colored_label(
+                    AMBER,
+                    "Incomplete mixed I/O runs are excluded from comparisons.",
+                );
+            }
             for c in reports::compare(&self.report, other) {
                 ui.label(format!(
                     "{}: {:+.3} ({}) · {}",

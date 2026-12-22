@@ -13,6 +13,24 @@ mod windows;
 #[cfg(target_os = "linux")]
 use crate::hardware::read_value;
 
+#[cfg(any(windows, target_os = "linux", test))]
+fn valid_nvml_temperature(value: u32) -> bool {
+    (1..200).contains(&value)
+}
+
+#[test]
+fn nvml_temperature_boundaries() {
+    for (value, valid) in [
+        (0, false),
+        (1, true),
+        (199, true),
+        (200, false),
+        (u32::MAX, false),
+    ] {
+        assert_eq!(valid_nvml_temperature(value), valid, "{value}");
+    }
+}
+
 /// Decode only standardized NVMe SMART/Health log fields. SATA attribute IDs are
 /// vendor-specific and deliberately never passed through this decoder.
 pub fn parse_nvme_health(bytes: &[u8]) -> Option<Vec<(String, String)>> {

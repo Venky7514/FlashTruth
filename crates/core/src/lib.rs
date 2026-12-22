@@ -730,6 +730,20 @@ pub struct BenchmarkResult {
     pub metadata: std::collections::BTreeMap<String, String>,
 }
 impl BenchmarkResult {
+    /// A one-sided sample cannot represent a requested mixture. Older reports
+    /// may have only the original limitation text, without direction counts.
+    pub fn incomplete_mix(&self) -> bool {
+        self.test == Test::MixedIo
+            && (1..100).contains(&self.config.read_percent)
+            && (["Read operations", "Write operations"]
+                .iter()
+                .any(|key| self.metadata.get(*key).is_some_and(|value| value == "0"))
+                || self
+                    .limitations
+                    .iter()
+                    .any(|s| s.starts_with("Incomplete mix.")))
+    }
+
     pub fn new(test: Test, config: Config, unit: &str, lower: bool, samples: Vec<Sample>) -> Self {
         let values: Vec<_> = samples.iter().map(|s| s.value).collect();
         let summary = statistics::summarize(&values, lower);

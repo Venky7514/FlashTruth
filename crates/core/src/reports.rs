@@ -117,6 +117,8 @@ pub struct Comparison {
 }
 pub fn compatible(x: &BenchmarkResult, y: &BenchmarkResult) -> bool {
     x.test == y.test
+        && !x.incomplete_mix()
+        && !y.incomplete_mix()
         && x.version == y.version
         && x.config == y.config
         && x.unit == y.unit
@@ -126,11 +128,16 @@ pub fn compatible(x: &BenchmarkResult, y: &BenchmarkResult) -> bool {
 pub fn compare(a: &Report, b: &Report) -> Vec<Comparison> {
     a.results
         .iter()
+        .filter(|x| !x.incomplete_mix())
         .filter_map(|x| {
             b.results
                 .iter()
                 .find(|y| compatible(x, y))
-                .or_else(|| b.results.iter().find(|y| y.test == x.test))
+                .or_else(|| {
+                    b.results
+                        .iter()
+                        .find(|y| y.test == x.test && !y.incomplete_mix())
+                })
                 .map(|y| Comparison {
                     test: x.test,
                     compatible: compatible(x, y),
@@ -560,6 +567,29 @@ mod tests {
         b.results[0].config.seed += 1;
         assert!(!compare(&a, &b)[0].compatible);
     }
+    #[test]
+    fn incomplete_mixes_are_excluded_on_either_side() {
+        let mut a = Report::new(Hardware::default());
+        let mut r = BenchmarkResult::new(Test::MixedIo, Config::default(), "MB/s", false, vec![]);
+        r.metadata.insert("Read operations".into(), "12".into());
+        r.metadata.insert("Write operations".into(), "4".into());
+        a.results.push(r.clone());
+        let mut b = a.clone();
+        b.results[0]
+            .metadata
+            .insert("Read operations".into(), "0".into());
+        assert!(!compatible(&a.results[0], &b.results[0]));
+        assert!(compare(&a, &b).is_empty());
+        assert!(compare(&b, &a).is_empty());
+        b.results.push(r.clone());
+        assert!(compare(&a, &b)[0].compatible);
+        r.limitations
+            .push("Incomplete mix. Only one direction completed.".into());
+        assert!(r.incomplete_mix());
+        r.config.read_percent = 100;
+        assert!(!r.incomplete_mix());
+    }
+
     #[test]
     fn comparison_prefers_fully_compatible_candidate() {
         let mut a = Report::new(Hardware::default());
