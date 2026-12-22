@@ -21,7 +21,8 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
-      - run: cargo build --locked --workspace --release
+      - if: runner.os == 'Linux'
+        run: cargo build --locked --workspace --release
       - name: Package Linux application
         if: runner.os == 'Linux'
         run: bash packaging/linux.sh --no-build
@@ -30,7 +31,12 @@ jobs:
         run: choco install nsis -y --no-progress
       - name: Package Windows application
         if: runner.os == 'Windows'
-        run: ./packaging/windows.ps1 -NoBuild
+        run: ./packaging/windows.ps1
+      - name: Test Windows installer in a fresh runner profile
+        if: runner.os == 'Windows'
+        env:
+          FT_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: ./scripts/test_windows_install.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: flashtruth-${{ runner.os }}

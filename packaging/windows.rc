@@ -1,0 +1,27 @@
+1 ICON "app.ico"
+1 VERSIONINFO
+FILEVERSION @NUMERIC@,1
+PRODUCTVERSION @NUMERIC@,1
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x2L
+FILEOS 0x40004L
+FILETYPE 0x1L
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "FlashTruth contributors\0"
+      VALUE "FileDescription", "FlashTruth hardware benchmark suite\0"
+      VALUE "FileVersion", "@VERSION@.1\0"
+      VALUE "InternalName", "FlashTruth\0"
+      VALUE "OriginalFilename", "FlashTruth.exe\0"
+      VALUE "ProductName", "FlashTruth\0"
+      VALUE "ProductVersion", "@VERSION@-beta.1\0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END

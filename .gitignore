@@ -1,6 +1,7 @@
 # Rust builds and local release packages
 /target/
 /dist/
+/release/
 **/*.rs.bk
 
 # Local results and diagnostics

@@ -8,7 +8,19 @@ Unicode true
 !define BINARY "..\target\release\flashtruth.exe"
 !endif
 Name "FlashTruth"
-OutFile "..\dist\FlashTruth-${VERSION}-Setup.exe"
+!ifndef OUTPUT
+!define OUTPUT "..\dist\FlashTruth-${VERSION}-beta.1-Setup.exe"
+!endif
+OutFile "${OUTPUT}"
+!define MUI_ICON "..\assets\flashtruth.ico"
+!define MUI_UNICON "..\assets\flashtruth.ico"
+VIProductVersion "${VERSION}.1"
+VIAddVersionKey /LANG=1033 "ProductName" "FlashTruth"
+VIAddVersionKey /LANG=1033 "CompanyName" "FlashTruth contributors"
+VIAddVersionKey /LANG=1033 "FileDescription" "FlashTruth per-user installer"
+VIAddVersionKey /LANG=1033 "LegalCopyright" "FlashTruth contributors"
+VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}.1"
+VIAddVersionKey /LANG=1033 "ProductVersion" "${VERSION}-beta.1"
 InstallDir "$LOCALAPPDATA\Programs\FlashTruth"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
@@ -42,7 +54,7 @@ Section "FlashTruth"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\FlashTruth.lnk" "$INSTDIR\FlashTruth.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\FlashTruth" "DisplayName" "FlashTruth"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\FlashTruth" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\FlashTruth" "DisplayVersion" "${VERSION}-beta.1"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\FlashTruth" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\FlashTruth" "NoModify" 1
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\FlashTruth" "NoRepair" 1

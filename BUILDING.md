@@ -37,9 +37,21 @@ Run formatting, Clippy, workspace tests and a release build as shown in README. 
 
 ## Native packages
 
-`bash packaging/linux.sh` builds a release executable, a filesystem archive and a Debian package under `dist/`. `--no-build` packages an existing release. This script never installs anything. Build on the oldest Linux distribution you intend to support: the resulting executable inherits that build host’s glibc requirement.
+`bash packaging/linux.sh` builds a release executable, a filesystem archive and a Debian package under `dist/`. `--no-build` packages an existing release. Verify the archive and Debian package with `(cd dist && sha256sum -c SHA256SUMS)`. This script never installs anything. Build on the oldest Linux distribution you intend to support: the resulting executable inherits that build host’s glibc requirement.
 
-On Windows, install NSIS, then run `./packaging/windows.ps1`. The installer is per-user, creates a Start menu shortcut and uninstaller, and does not request administration or create services/startup tasks. `-NoBuild` packages an existing release. `-CertificateThumbprint <thumbprint>` signs the executable and installer with an existing certificate in the current user’s certificate store. Without it, the package is unsigned; no certificate or publisher identity is fabricated. Release signing and timestamp policy remain the publisher’s responsibility.
+Windows builds embed the FlashTruth icon and version resources. Use the Windows SDK resource compiler with MSVC, or MinGW windres with Windows GNU. Set `RC` to the resource compiler executable if automatic discovery fails.
+
+For distribution, install NSIS and Python 3.10+ on PATH. Run this from PowerShell at the repository root.
+
+```powershell
+./packaging/windows.ps1
+```
+
+The script uses locked dependencies, strips symbols, and remaps build paths only for the Cargo process. It stages a standalone `FlashTruth.exe`, a per-user `FlashTruth-0.3.1-beta.1-Setup.exe` and a portable `SHA256SUMS.txt` under `dist/`. The beta uses Windows file version 0.3.1.1 and product version 0.3.1-beta.1. It shares the existing FlashTruth installation directory, Start menu shortcut and uninstall registration. Use a disposable Windows profile for installation tests.
+
+`-NoBuild` reuses the executable from `target/release`. It still checks the beta version marker and scans for local path and debug references. If rejected, rebuild with the normal packaging command. This targeted scan cannot prove the absence of all sensitive data. Review the two executables and the manifest before publication.
+
+For signed distribution, supply `-RequireSignature -CertificateThumbprint <thumbprint>` with an existing signing certificate in the current user's personal store. The script signs a staging copy before embedding it and verifies both signatures before writing the checksums. The default local build is unsigned. Signing credentials and timestamp policy belong to the publisher.
 
 Optional FFmpeg and Rust executables on PATH enable the video/compilation workloads. They are not required for other benchmarks and are never installed by FlashTruth. Builds record compiler/tool versions in results where relevant.
 

@@ -450,22 +450,7 @@ impl App {
         }
         let h = &self.hardware;
         let gib = |n: u64| format!("{:.1} GiB", n as f64 / (1024. * MIB as f64));
-        let devices = h
-            .adapters
-            .iter()
-            .map(|a| {
-                let kind = match a.device_type.as_str() {
-                    "DiscreteGpu" => "Discrete",
-                    "IntegratedGpu" => "Integrated",
-                    "Cpu" => "Software",
-                    other => other,
-                };
-                match a.memory_bytes {
-                    Some(n) => format!("{} · {kind} · {}", a.name, gib(n)),
-                    None => format!("{} · {kind}", a.name),
-                }
-            })
-            .collect::<Vec<_>>();
+        let devices = graphics_summary(&h.adapters);
         let facts = [
             (
                 "Processor",
@@ -773,4 +758,61 @@ impl App {
             });
         }
     }
+}
+
+// Group backend views only for display. Do not change the worker's adapter index.
+// Repeated entries on the same backend can represent identical physical cards.
+fn graphics_summary(adapters: &[hardware::Adapter]) -> Vec<String> {
+    let mut groups: Vec<(&hardware::Adapter, Vec<&str>, Option<u64>)> = Vec::new();
+    for a in adapters {
+        let backend = match a.backend.as_str() {
+            "Dx12" => "DirectX 12",
+            "Gl" => "OpenGL",
+            other => other,
+        };
+        if let Some((_, apis, memory)) = groups.iter_mut().find(|(first, apis, mem)| {
+            first.name.eq_ignore_ascii_case(&a.name)
+                && first.device_type == a.device_type
+                && !apis.contains(&backend)
+                && mem.zip(a.memory_bytes).is_none_or(|(x, y)| x == y)
+        }) {
+            apis.push(backend);
+            *memory = memory.or(a.memory_bytes);
+        } else {
+            groups.push((a, vec![backend], a.memory_bytes));
+        }
+    }
+    groups
+        .into_iter()
+        .map(|(a, apis, memory)| {
+            let kind = match a.device_type.as_str() {
+                "DiscreteGpu" => "Discrete",
+                "IntegratedGpu" => "Integrated",
+                "Cpu" => "Software",
+                other => other,
+            };
+            let capacity = memory.map_or_else(String::new, |n| {
+                format!(" · {:.1} GiB", n as f64 / (1024. * MIB as f64))
+            });
+            format!("{} · {kind}{capacity} · {}", a.name, apis.join(" / "))
+        })
+        .collect()
+}
+
+#[test]
+fn overview_groups_backends_without_hiding_same_model_cards() {
+    let dx = hardware::Adapter {
+        name: "RTX".into(),
+        backend: "Dx12".into(),
+        device_type: "DiscreteGpu".into(),
+        ..Default::default()
+    };
+    let vk = hardware::Adapter {
+        backend: "Vulkan".into(),
+        memory_bytes: Some(4 * 1024 * MIB),
+        ..dx.clone()
+    };
+    let rows = graphics_summary(&[dx.clone(), vk.clone(), dx, vk]);
+    assert_eq!(rows, ["RTX · Discrete · 4.0 GiB · DirectX 12 / Vulkan"; 2]);
+    assert!(graphics_summary(&[]).is_empty());
 }

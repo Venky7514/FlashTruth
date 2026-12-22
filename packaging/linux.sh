@@ -36,5 +36,4 @@ tar --owner=0 --group=0 --numeric-owner -czf "$stage/control.tar.gz" -C "$stage/
 tar --owner=0 --group=0 --numeric-owner -czf "$stage/data.tar.gz" -C "$stage/root" .
 output="$PWD/dist/flashtruth_${version}_${debarch}.deb"
 (cd "$stage" && ar r "$output" debian-binary control.tar.gz data.tar.gz)
-shopt -s nullglob
-sha256sum dist/flashtruth*.tar.gz dist/flashtruth*.deb dist/FlashTruth-*-Setup.exe > dist/SHA256SUMS
+(cd dist && sha256sum "flashtruth-${version}-linux-${arch}.tar.gz" "flashtruth_${version}_${debarch}.deb" > SHA256SUMS)

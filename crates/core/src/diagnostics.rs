@@ -69,6 +69,16 @@ pub fn analyze(r: &BenchmarkResult) -> Vec<Finding> {
     }
     f
 }
+fn link_description(speed: Option<f64>, lanes: Option<u32>) -> String {
+    let rate = speed
+        .filter(|v| v.is_finite() && *v > 0.)
+        .map_or_else(|| "speed unavailable".into(), |v| format!("{v} GT/s"));
+    let width = lanes
+        .filter(|v| *v > 0)
+        .map_or_else(|| "lane count unavailable".into(), |n| format!("×{n}"));
+    format!("{rate} · {width}")
+}
+
 pub fn health(h: &Hardware) -> Vec<Finding> {
     let mut f = vec![];
     for p in &h.pcie_links {
@@ -79,7 +89,7 @@ pub fn health(h: &Hardware) -> Vec<Finding> {
                 .zip(p.maximum_gt_s)
                 .is_some_and(|(a, b)| a > 0. && a < b)
         {
-            f.push(finding("PCIe link below reported capability",format!("{}: {:?} GT/s ×{:?}, maximum {:?} GT/s ×{:?}",p.device,p.current_gt_s,p.current_lanes,p.maximum_gt_s,p.maximum_lanes),"The observed negotiated link is below the device-reported capability. Idle power saving, motherboard wiring and link training can affect this reading.","Check again under load and consult the motherboard slot specification before changing hardware."));
+            f.push(finding("PCIe link below reported capability",format!("{} · Current {} · Maximum {}", p.device, link_description(p.current_gt_s,p.current_lanes),link_description(p.maximum_gt_s,p.maximum_lanes)),"The observed negotiated link is below the device-reported capability. Idle power saving, motherboard wiring and link training can affect this reading.","Check again under load and consult the motherboard slot specification before changing hardware."));
         }
     }
     let speeds: Vec<_> = h
@@ -140,6 +150,24 @@ pub fn outcome(o: &crate::reports::Outcome) -> Option<Finding> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pcie_observations_explain_partial_readings() {
+        let h = Hardware {
+            pcie_links: vec![crate::hardware::PcieLink {
+                device: "GPU".into(),
+                current_gt_s: Some(2.5),
+                maximum_gt_s: Some(16.),
+                current_lanes: None,
+                maximum_lanes: Some(8),
+            }],
+            ..Default::default()
+        };
+        assert_eq!(
+            health(&h)[0].evidence,
+            "GPU · Current 2.5 GT/s · lane count unavailable · Maximum 16 GT/s · ×8"
+        );
+        assert_eq!(link_description(None, Some(4)), "speed unavailable · ×4");
+    }
     #[test]
     fn deliberate_phase_changes_are_not_diagnosed_as_instability() {
         let samples = (0..12)
