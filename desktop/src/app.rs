@@ -12,6 +12,7 @@ use std::{
     sync::mpsc::{self, Receiver, Sender},
     time::Duration,
 };
+const PRODUCT_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-beta.1");
 const MINT: Color32 = Color32::from_rgb(148, 226, 202);
 const SKY: Color32 = Color32::from_rgb(145, 197, 255);
 const ACCENT: Color32 = Color32::from_rgb(203, 166, 247);
@@ -1691,11 +1692,7 @@ impl App {
         ui.add_space(20.);
         ui.label("Keyboard: Ctrl+1–6 selects a page; Escape cancels queued and active tests; Tab/Shift+Tab navigates controls. Interface scaling supports high-DPI displays.");
         ui.label("Offline · No accounts or telemetry");
-        ui.label(concat!(
-            "FlashTruth ",
-            env!("CARGO_PKG_VERSION"),
-            " · MIT license"
-        ));
+        ui.label(format!("FlashTruth {PRODUCT_VERSION} · MIT license"));
     }
     fn pick_directory(&mut self, ctx: &egui::Context) {
         self.io_busy = true;

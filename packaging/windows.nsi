@@ -33,8 +33,73 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
+!define APPKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\FlashTruth"
+!define OWNER ".flashtruth-install.ini"
+!include "LogicLib.nsh"
+
+; Run in the section as well as for silent installs, after /D or a custom
+; directory has been resolved. Never overwrite a different installation.
+Function CheckDestination
+  ReadRegStr $0 HKCU "${APPKEY}" "UninstallString"
+  ${If} $0 != ""
+    ${If} $0 != '$\"$INSTDIR\Uninstall.exe$\"'
+      Goto occupied
+    ${EndIf}
+    IfFileExists "$INSTDIR\FlashTruth.exe" 0 occupied
+    IfFileExists "$INSTDIR\Uninstall.exe" 0 occupied
+    ReadRegStr $1 HKCU "${APPKEY}" "InstallLocation"
+    ${If} $1 == ""
+      ; Legacy installers recorded only the uninstaller and product name.
+      ReadRegStr $1 HKCU "${APPKEY}" "DisplayName"
+      StrCmp $1 "FlashTruth" 0 occupied
+      IfFileExists "$INSTDIR\${OWNER}" occupied
+    ${Else}
+      StrCmp $1 "$INSTDIR" 0 occupied
+      ReadINIStr $2 "$INSTDIR\${OWNER}" "FlashTruth" "Directory"
+      StrCmp $2 "$INSTDIR" 0 occupied
+    ${EndIf}
+    Return
+  ${EndIf}
+
+  IfFileExists "$SMPROGRAMS\FlashTruth.lnk" occupied
+  IfFileExists "$INSTDIR\*.*" 0 empty
+  FindFirst $0 $1 "$INSTDIR\*.*"
+  loop:
+    StrCmp $1 "" finished
+    StrCmp $1 "." next
+    StrCmp $1 ".." next
+    FindClose $0
+    Goto occupied
+  next:
+    FindNext $0 $1
+    Goto loop
+  finished:
+    FindClose $0
+  empty:
+    Return
+  occupied:
+    MessageBox MB_ICONSTOP|MB_OK "Choose an empty folder or the registered FlashTruth installation. No files were changed." /SD IDOK
+    SetErrorLevel 2
+    Abort
+FunctionEnd
+
+Function un.CheckOwnership
+  ReadRegStr $0 HKCU "${APPKEY}" "InstallLocation"
+  ReadRegStr $1 HKCU "${APPKEY}" "UninstallString"
+  ReadINIStr $2 "$INSTDIR\${OWNER}" "FlashTruth" "Directory"
+  StrCmp $0 "$INSTDIR" 0 mismatch
+  StrCmp $1 '$\"$INSTDIR\Uninstall.exe$\"' 0 mismatch
+  StrCmp $2 "$INSTDIR" 0 mismatch
+  Return
+  mismatch:
+    MessageBox MB_ICONSTOP|MB_OK "Cannot confirm installation ownership. No files were removed." /SD IDOK
+    SetErrorLevel 2
+    Abort
+FunctionEnd
+
 Section "FlashTruth"
   SetShellVarContext current
+  Call CheckDestination
   SetOutPath "$INSTDIR"
   File /oname=FlashTruth.exe "${BINARY}"
   File "..\LICENSE"
@@ -51,16 +116,22 @@ Section "FlashTruth"
   File "..\docs\REQUIREMENTS_AUDIT.md"
   File "..\docs\REFERENCE_VALIDATION.md"
   SetOutPath "$INSTDIR"
+  ClearErrors
+  WriteINIStr "$INSTDIR\${OWNER}" "FlashTruth" "Directory" "$INSTDIR"
+  IfErrors 0 +2
+    Abort "Cannot write installation ownership information."
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\FlashTruth.lnk" "$INSTDIR\FlashTruth.exe"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\FlashTruth" "DisplayName" "FlashTruth"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\FlashTruth" "DisplayVersion" "${VERSION}-beta.1"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\FlashTruth" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
-  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\FlashTruth" "NoModify" 1
-  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\FlashTruth" "NoRepair" 1
+  WriteRegStr HKCU "${APPKEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${APPKEY}" "DisplayName" "FlashTruth"
+  WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "${VERSION}-beta.1"
+  WriteRegStr HKCU "${APPKEY}" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
+  WriteRegDWORD HKCU "${APPKEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${APPKEY}" "NoRepair" 1
 SectionEnd
 Section "Uninstall"
   SetShellVarContext current
+  Call un.CheckOwnership
   Delete "$SMPROGRAMS\FlashTruth.lnk"
   Delete "$INSTDIR\FlashTruth.exe"
   Delete "$INSTDIR\LICENSE"
@@ -76,8 +147,9 @@ Section "Uninstall"
   Delete "$INSTDIR\docs\REQUIREMENTS_AUDIT.md"
   Delete "$INSTDIR\docs\REFERENCE_VALIDATION.md"
   RMDir "$INSTDIR\docs"
+  Delete "$INSTDIR\${OWNER}"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
-  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\FlashTruth"
+  DeleteRegKey HKCU "${APPKEY}"
   ; User-saved reports, preferences and recovery claims are preserved.
 SectionEnd

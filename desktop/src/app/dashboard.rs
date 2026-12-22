@@ -309,13 +309,9 @@ impl App {
                     }
                     ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
                         ui.label(
-                            RichText::new(if cfg!(debug_assertions) {
-                                concat!("v", env!("CARGO_PKG_VERSION"), "  ·  Preview")
-                            } else {
-                                concat!("v", env!("CARGO_PKG_VERSION"), "  ·  Offline")
-                            })
-                            .color(MUTED)
-                            .size(13.),
+                            RichText::new(format!("v{PRODUCT_VERSION}"))
+                                .color(MUTED)
+                                .size(13.),
                         );
                         nav(ui, &mut self.page, Page::Settings, "Settings");
                         dusk(ui);
@@ -479,7 +475,7 @@ impl App {
             ),
             (
                 "Storage",
-                format!("{} volumes", h.volumes.len()),
+                count_label(h.volumes.len(), "volume"),
                 h.volumes
                     .iter()
                     .take(3)
@@ -516,7 +512,7 @@ impl App {
                 if count == 0 {
                     ui.colored_label(ACCENT, "No warnings in available readings");
                 } else {
-                    ui.colored_label(AMBER, format!("{count} observations"));
+                    ui.colored_label(AMBER, count_label(count, "observation"));
                 }
                 if ui.button("View health").clicked() {
                     self.page = Page::Health;
@@ -760,22 +756,43 @@ impl App {
     }
 }
 
+fn count_label(n: usize, name: &str) -> String {
+    format!("{n} {name}{}", if n == 1 { "" } else { "s" })
+}
+
 // Group backend views only for display. Do not change the worker's adapter index.
 // Repeated entries on the same backend can represent identical physical cards.
 fn graphics_summary(adapters: &[hardware::Adapter]) -> Vec<String> {
     let mut groups: Vec<(&hardware::Adapter, Vec<&str>, Option<u64>)> = Vec::new();
-    for a in adapters {
+    // Consider native views first. OpenGL sometimes reports an unknown type
+    // and a renderer suffix (e.g. /PCIe/SSE2). Never guess between two cards.
+    let is_gl = |a: &&hardware::Adapter| a.backend == "Gl";
+    for a in adapters
+        .iter()
+        .filter(|a| !is_gl(a))
+        .chain(adapters.iter().filter(is_gl))
+    {
         let backend = match a.backend.as_str() {
             "Dx12" => "DirectX 12",
             "Gl" => "OpenGL",
             other => other,
         };
-        if let Some((_, apis, memory)) = groups.iter_mut().find(|(first, apis, mem)| {
-            first.name.eq_ignore_ascii_case(&a.name)
-                && first.device_type == a.device_type
+        let gl = a.backend == "Gl";
+        let name = if gl {
+            a.name.strip_suffix("/PCIe/SSE2").unwrap_or(&a.name)
+        } else {
+            &a.name
+        };
+        let mut candidates = groups.iter().enumerate().filter(|(_, (first, apis, mem))| {
+            first.name.trim().eq_ignore_ascii_case(name.trim())
+                && (first.device_type == a.device_type || (gl && a.device_type == "Other"))
                 && !apis.contains(&backend)
                 && mem.zip(a.memory_bytes).is_none_or(|(x, y)| x == y)
-        }) {
+        });
+        if let Some((index, _)) = candidates.next()
+            && (!gl || candidates.next().is_none())
+        {
+            let (_, apis, memory) = &mut groups[index];
             apis.push(backend);
             *memory = memory.or(a.memory_bytes);
         } else {
@@ -785,6 +802,9 @@ fn graphics_summary(adapters: &[hardware::Adapter]) -> Vec<String> {
     groups
         .into_iter()
         .map(|(a, apis, memory)| {
+            if a.backend == "Gl" && apis.len() == 1 {
+                return format!("OpenGL renderer · {} (device match unavailable)", a.name);
+            }
             let kind = match a.device_type.as_str() {
                 "DiscreteGpu" => "Discrete",
                 "IntegratedGpu" => "Integrated",
@@ -815,4 +835,35 @@ fn overview_groups_backends_without_hiding_same_model_cards() {
     let rows = graphics_summary(&[dx.clone(), vk.clone(), dx, vk]);
     assert_eq!(rows, ["RTX · Discrete · 4.0 GiB · DirectX 12 / Vulkan"; 2]);
     assert!(graphics_summary(&[]).is_empty());
+}
+
+#[test]
+fn overview_matches_only_unambiguous_opengl_views() {
+    let gpu = hardware::Adapter {
+        name: "RTX 3050".into(),
+        backend: "Vulkan".into(),
+        device_type: "DiscreteGpu".into(),
+        ..Default::default()
+    };
+    let gl = hardware::Adapter {
+        name: "RTX 3050/PCIe/SSE2".into(),
+        backend: "Gl".into(),
+        device_type: "Other".into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        graphics_summary(&[gl.clone(), gpu.clone()]),
+        ["RTX 3050 · Discrete · Vulkan / OpenGL"]
+    );
+    let ambiguous = graphics_summary(&[gpu.clone(), gpu, gl]);
+    assert_eq!(ambiguous.len(), 3);
+    assert!(ambiguous[2].contains("device match unavailable"));
+}
+
+#[test]
+fn overview_count_labels() {
+    assert_eq!(count_label(1, "volume"), "1 volume");
+    assert_eq!(count_label(1, "observation"), "1 observation");
+    assert_eq!(count_label(0, "volume"), "0 volumes");
+    assert_eq!(count_label(2, "observation"), "2 observations");
 }

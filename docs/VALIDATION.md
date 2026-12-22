@@ -4,7 +4,7 @@ FlashTruth 0.3.1 uses benchmark method 4. These checks cover functional behavior
 
 ## Automated checks
 
-Formatting, strict Clippy, 77 default Linux Rust tests and the optimized Linux workspace build passed. The beta core and engine libraries cross-compiled for Windows GNU LLVM. Both Linux package payloads matched the tested binary. Earlier packaging checks covered the Linux desktop launch and Windows installer build. See [build instructions](../BUILDING.md) for platform dependencies.
+Formatting, strict Clippy, 79 default Linux Rust tests and the optimized Linux workspace build passed. The beta core and engine libraries cross-compiled for Windows GNU LLVM. Both Linux package payloads matched the tested binary. Earlier packaging checks covered the Linux desktop launch and Windows installer build. See [build instructions](../BUILDING.md) for platform dependencies.
 
 Two opt-in Linux release suites covered all 47 workloads and 16 edge cases. Assertions included live units, graphics frame times, mixed I/O write accounting, JSON reopening and comparison, active cancellation, parent disconnection, budget rejection and cleanup. These used one-second phases, one CPU thread, 20% intensity, 8 MiB memory settings and at most 4 MiB of write reservations per file test. Storage ran on tmpfs.
 
@@ -24,7 +24,7 @@ For independent comparisons, see the [fio and STREAM procedure](REFERENCE_VALIDA
 
 ## Windows distribution checks
 
-The Python suite includes four packaging tests for privacy, build flags, rejection of stale or unsafe inputs and portable checksums. The Windows CI workflow packages with the same command used locally. A separate test on a disposable GitHub-hosted runner checks metadata, SHA-256 digests, installed file identity, shortcut creation, registry values, user file preservation and removal. The upgrade fixture uses the current payload with an older registration version. It does not qualify migration from every historical release. A run of this workflow is required to confirm the new installer on Windows.
+The Python suite includes eight packaging tests for privacy, build flags, rejection of stale or unsafe inputs and portable checksums. The Windows CI workflow packages with the same command used locally. It tests copies with truncated headers, wrong architecture, missing resources, stale version and embedded debug paths. A separate test on a disposable GitHub-hosted runner checks metadata, SHA-256 digests, installed file identity, shortcut creation, registry values, refusal of an occupied custom folder, user file preservation and removal. The upgrade fixture uses the current payload with an older registration version. It does not qualify migration from every historical release. A run of this workflow is required to confirm the new installer on Windows.
 
 ## GPU guard regression tests
 

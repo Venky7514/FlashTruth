@@ -41,17 +41,21 @@ Run formatting, Clippy, workspace tests and a release build as shown in README. 
 
 Windows builds embed the FlashTruth icon and version resources. Use the Windows SDK resource compiler with MSVC, or MinGW windres with Windows GNU. Set `RC` to the resource compiler executable if automatic discovery fails.
 
-For distribution, install NSIS and Python 3.10+ on PATH. Run this from PowerShell at the repository root.
+For distribution, install NSIS and Python 3.10+ on PATH. Use a Python virtual environment for the pinned build-time PE reader. Run these commands from PowerShell at the repository root.
 
 ```powershell
+python -m pip install --only-binary=:all: --require-hashes -r packaging/requirements-windows.txt
 ./packaging/windows.ps1
+python scripts/check_windows_distribution.py dist
 ```
 
 The script uses locked dependencies, strips symbols, and remaps build paths only for the Cargo process. It stages a standalone `FlashTruth.exe`, a per-user `FlashTruth-0.3.1-beta.1-Setup.exe` and a portable `SHA256SUMS.txt` under `dist/`. The beta uses Windows file version 0.3.1.1 and product version 0.3.1-beta.1. It shares the existing FlashTruth installation directory, Start menu shortcut and uninstall registration. Use a disposable Windows profile for installation tests.
 
-`-NoBuild` reuses the executable from `target/release`. It still checks the beta version marker and scans for local path and debug references. If rejected, rebuild with the normal packaging command. This targeted scan cannot prove the absence of all sensitive data. Review the two executables and the manifest before publication.
+`-NoBuild` reuses the executable from `target/release`. It checks the PE architecture, GUI subsystem, icon group, numeric and text version resources, and scans for local paths and debug references. MSVC builds disable PDB output and incremental linking. A privacy rejection reports a rule, encoding and byte offset for string matches without printing the matched data. Keep the scan enabled when troubleshooting. If rejected, rebuild with the normal packaging command. This targeted scan cannot prove the absence of all sensitive data. Review the two executables and the manifest before publication.
 
-For signed distribution, supply `-RequireSignature -CertificateThumbprint <thumbprint>` with an existing signing certificate in the current user's personal store. The script signs a staging copy before embedding it and verifies both signatures before writing the checksums. The default local build is unsigned. Signing credentials and timestamp policy belong to the publisher.
+The installer accepts an empty destination or the registered installation with its existing files. New installations record ownership in the installation directory and the per-user registry. The uninstaller checks both records before removing its files. Older installations without an ownership marker require the original matching registration and executables. Use the original uninstaller first if moving to another directory.
+
+Local evaluation builds are unsigned by default. For production distribution use a Windows SDK Developer Prompt with SignTool and supply `-RequireSignature -CertificateThumbprint <thumbprint> -TimestampUrl <HTTPS-RFC3161-URL>`. Use a trusted code-signing certificate from the current user's personal store and an approved timestamp service. The script signs and timestamps a staging copy before embedding it, then signs and timestamps the installer. Verification failures and missing timestamp warnings block output. Do not publish an unsigned build as a signed release.
 
 Optional FFmpeg and Rust executables on PATH enable the video/compilation workloads. They are not required for other benchmarks and are never installed by FlashTruth. Builds record compiler/tool versions in results where relevant.
 
