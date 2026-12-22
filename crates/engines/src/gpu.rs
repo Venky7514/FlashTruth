@@ -8,8 +8,17 @@ fn enumerate() -> Vec<wgpu::Adapter> {
         let instance = wgpu::Instance::new(desc);
         pollster::block_on(instance.enumerate_adapters(backends))
     }
-    // Some headless EGL implementations panic during context creation. Keep
-    // Vulkan and DX12 available in both discovery and the isolated worker.
+    // EGL can fail during initialization on a virtual display. Avoid opening
+    // it when Vulkan is usable, but retain GL on GL-only systems.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("LIBGL_ALWAYS_SOFTWARE").is_some_and(|v| v == "1" || v == "true")
+        || (std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none())
+    {
+        let primary = probe(wgpu::Backends::PRIMARY);
+        if !primary.is_empty() {
+            return primary;
+        }
+    }
     std::panic::catch_unwind(|| probe(wgpu::Backends::all()))
         .unwrap_or_else(|_| probe(wgpu::Backends::PRIMARY))
 }

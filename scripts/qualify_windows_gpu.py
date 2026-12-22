@@ -8,18 +8,51 @@ import tempfile
 import time
 
 
+def parse_devices(output, name):
+    # Use the driver's explicit NVML index. Rows can be reordered or omitted.
+    devices = {}
+    for line in output.splitlines():
+        if not line.strip():
+            continue
+        index, rest = line.split(",", 1)
+        model, temperature = rest.rsplit(",", 1)
+        index, value = int(index), float(temperature)
+        if index < 0 or index in devices or not model.strip():
+            raise RuntimeError("Invalid or duplicate NVIDIA device")
+        if not math.isfinite(value) or not 0 < value < 200:
+            raise RuntimeError("Invalid GPU temperature")
+        devices[index] = (model.strip(), value)
+    selected = [index for index, (model, _) in devices.items() if model == name]
+    if len(selected) != 1:
+        raise RuntimeError("Expected exactly one NVIDIA GPU with the selected name")
+    # Keep the thermal guard conservative even when another card is hotter.
+    return selected[0], max(value for _, value in devices.values())
+
+
 def temperature(name):
     output = subprocess.check_output(
-        ["nvidia-smi.exe", "--query-gpu=name,temperature.gpu", "--format=csv,noheader,nounits"],
+        ["nvidia-smi.exe", "--query-gpu=index,name,temperature.gpu", "--format=csv,noheader,nounits"],
         text=True, timeout=3,
     )
-    rows = [line.rsplit(",", 1) for line in output.splitlines()]
-    if sum(model == name for model, _ in rows) != 1:
-        raise RuntimeError("Expected exactly one NVIDIA GPU with the selected name")
-    values = [int(value) for _, value in rows]
-    if any(value <= 0 or value >= 200 for value in values):
-        raise RuntimeError("Invalid GPU temperature")
-    return max(values)
+    return parse_devices(output, name)
+
+
+def telemetry_peak(telemetry, index):
+    target = f"NVIDIA GPU {index} (NVML)"
+    peak = 0
+    found = False
+    for entry in telemetry:
+        for sensor in entry["temperatures"]:
+            if "(NVML)" not in sensor["label"]:
+                continue
+            value = sensor["celsius"]
+            if type(value) not in (int, float) or not 0 < value < 60:
+                raise RuntimeError("Invalid or unsafe NVML temperature")
+            found |= sensor["label"] == target
+            peak = max(peak, value)
+    if not found:
+        raise RuntimeError(f"Missing telemetry for {target}")
+    return peak
 
 
 def smoke(binary, name, backend):
@@ -30,7 +63,7 @@ def smoke(binary, name, backend):
                   intensity=10, thermal_limit_c=60.0, vram_mib=8)
     with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryFile() as output:
         job = dict(test="GpuCompute", directory=directory, config=config)
-        peak = temperature(name)
+        index, peak = temperature(name)
         if peak >= 60:
             raise RuntimeError(f"{backend} deferred at {peak} C. Start only below 60 C.")
         print(f"{backend} starting at {peak} C", flush=True)
@@ -41,7 +74,10 @@ def smoke(binary, name, backend):
                 worker.stdin.flush()
                 deadline = time.monotonic() + 12
                 while worker.poll() is None:
-                    peak = max(peak, temperature(name))
+                    current, value = temperature(name)
+                    if current != index:
+                        raise RuntimeError("Selected NVIDIA GPU index changed during the test")
+                    peak = max(peak, value)
                     if peak >= 60 or time.monotonic() >= deadline:
                         raise RuntimeError(f"{backend} stopped at {peak} C or wall deadline")
                     time.sleep(0.15)
@@ -60,11 +96,8 @@ def smoke(binary, name, backend):
                 or any(not math.isfinite(s["value"]) or s["value"] <= 0 for s in samples)
                 or any(Path(directory).iterdir())):
             raise RuntimeError(f"{backend} output validation failed")
-        readings = [s["celsius"] for entry in result["telemetry"]
-                    for s in entry["temperatures"] if "(NVML)" in s["label"]]
-        if not readings or not all(0 < value < 60 for value in readings):
-            raise RuntimeError(f"{backend} missing or out-of-range NVML telemetry")
-        print(f"{backend} passed, {len(samples)} samples, peak {max(peak, *readings)} C")
+        peak = max(peak, telemetry_peak(result["telemetry"], index))
+        print(f"{backend} passed, {len(samples)} samples, peak {peak} C")
 
 
 if __name__ == "__main__":

@@ -237,6 +237,8 @@ fn all_real_workloads() {
 #[ignore = "Explicit short I/O configuration/cancellation checks, at most 4 MiB writes per case"]
 fn bounded_edge_cases() {
     for (test, block, depth, direct, ratio, iterations) in [
+        (Test::SequentialRead, 64, 1, false, 70, 2),
+        (Test::SequentialRead, 64, 1, true, 70, 1),
         (Test::RandomRead, 8, 1, false, 70, 1),
         (Test::RandomRead, 16, 64, true, 70, 1),
         (Test::RandomWrite, 8, 2, false, 70, 2),
@@ -254,6 +256,11 @@ fn bounded_edge_cases() {
         config.direct = direct;
         config.read_percent = ratio;
         config.iterations = iterations;
+        let single_read = depth == 1 && matches!(test, Test::SequentialRead | Test::RandomRead);
+        if single_read {
+            config.verify = true;
+            config.write_budget_mib = config.file_mib;
+        }
         let events = invoke(test, config, false);
         let r = events
             .iter()
@@ -279,6 +286,22 @@ fn bounded_edge_cases() {
                 .map(|s| s.write_bytes.unwrap())
                 .sum::<u64>();
             assert_eq!(written + MIB, r.host_write_bytes);
+            if single_read {
+                #[cfg(target_os = "linux")]
+                assert!(r.implementation.contains("synchronous pread"));
+                assert_eq!(written, 0);
+                assert!(r.bytes > 0);
+                assert!(
+                    r.samples
+                        .iter()
+                        .all(|s| s.bytes == s.operations * block as u64 * 1024)
+                );
+                assert!(
+                    !r.limitations
+                        .iter()
+                        .any(|s| s.starts_with("Write budget reached"))
+                );
+            }
             if test == Test::MixedIo {
                 assert_eq!(written, if ratio == 100 { 0 } else { r.bytes });
             }
@@ -302,13 +325,15 @@ fn bounded_edge_cases() {
             "passed {test:?}: block {block}, QD{depth}, direct {direct}, read {ratio}%, repeats {iterations}"
         );
     }
-    for (test, abort) in [
-        (Test::SequentialRead, Abort::AfterSample),
-        (Test::SequentialRead, Abort::EofAfterSample),
-        (Test::IntegerSingle, Abort::AfterSample),
+    for (test, abort, depth) in [
+        (Test::SequentialRead, Abort::AfterSample, 1),
+        (Test::SequentialRead, Abort::AfterSample, 2),
+        (Test::SequentialRead, Abort::EofAfterSample, 2),
+        (Test::IntegerSingle, Abort::AfterSample, 2),
     ] {
         cool();
         let mut c = tiny();
+        c.queue_depth = depth;
         c.seconds = 30;
         let start = std::time::Instant::now();
         let events = invoke_mode(test, c, abort);

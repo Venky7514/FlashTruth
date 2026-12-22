@@ -1,6 +1,6 @@
 # Bounded reference validation
 
-FlashTruth 0.3.0, benchmark method 4, optimized Linux x86-64 build. These are short development checks, **not calibrated device specifications or official STREAM benchmark results**. The memory comparison is based on a variant of the STREAM benchmark code with five iterations.
+FlashTruth 0.3.1 beta, benchmark method 4, optimized Linux x86-64 build. These are short development checks, **not calibrated device specifications or official STREAM benchmark results**. The memory comparison is based on a variant of the STREAM benchmark code with five iterations.
 
 ## Conditions
 
@@ -10,9 +10,21 @@ fio 3.41 was built from the upstream release archive. STREAM 5.10 source came fr
 
 ## Interpreting results
 
-STREAM Copy counts both read and write traffic. Divide its reported rate by two to compare payload bytes. STREAM uses the best time after its first iteration. FlashTruth averages measured windows and includes Rayon dispatch. The blocking storage backend also includes worker communication, completion timing and histogram accounting.
+STREAM Copy counts both read and write traffic. Divide its reported rate by two to compare payload bytes. STREAM uses the best time after its first iteration. FlashTruth averages measured windows and includes Rayon dispatch. The original threaded backend included a per-block completion channel. The updated Linux QD1 sequential and random read path uses positional reads in the worker and still includes completion timing, histogram accounting and monitoring. Reports identify it as `synchronous pread` so earlier threaded results are excluded from compatible overlays.
 
 Keep buffered pages resident for both tools. The harness uses `--invalidate=0` because fio can invalidate the cache when a cyclic workload loops. Small cached files measure cache behavior and cannot establish physical device throughput.
+
+## Linux beta comparison
+
+The same laptop ran one bounded pass per build, pinned to one CPU. Each value compares FlashTruth with the reference measured in that pass.
+
+| Measurement | Threaded baseline | Updated beta |
+| --- | ---: | ---: |
+| Buffered sequential read vs fio | 45.4% | 107.2% |
+| Direct sequential read vs fio | 92.7% | 99.0% |
+| Memory copy vs normalized STREAM | 83.9% | 78.3% |
+
+The buffered read gap narrowed after removing the thread handoff for each block. The memory copy code was unchanged. These one-second observations show run-to-run variation and cannot establish a speed advantage or a regression.
 
 ## Reproduce
 

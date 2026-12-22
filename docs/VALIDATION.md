@@ -4,9 +4,9 @@ FlashTruth 0.3.1 uses benchmark method 4. These checks cover functional behavior
 
 ## Automated checks
 
-Formatting, strict Clippy, 64 default tests and the optimized Linux workspace build passed. Windows GNU Clippy and cross-compilation passed. Both Linux package payloads matched the tested binary, the packaged Linux desktop launched, and the Windows installer was built. See [build instructions](../BUILDING.md) for platform dependencies.
+Formatting, strict Clippy, 75 default Linux Rust tests and the optimized Linux workspace build passed. The beta core and engine libraries cross-compiled for Windows GNU LLVM. Both Linux package payloads matched the tested binary. Earlier packaging checks covered the Linux desktop launch and Windows installer build. See [build instructions](../BUILDING.md) for platform dependencies.
 
-Two opt-in Linux release suites covered all 47 workloads and 13 edge cases. Assertions included live units, graphics frame times, mixed I/O write accounting, JSON reopening and comparison, active cancellation, parent disconnection, budget rejection and cleanup. These used one-second phases, one CPU thread, 20% intensity, 8 MiB memory settings and at most 4 MiB of write reservations per file test. Storage ran on tmpfs.
+Two opt-in Linux release suites covered all 47 workloads and 16 edge cases. Assertions included live units, graphics frame times, mixed I/O write accounting, JSON reopening and comparison, active cancellation, parent disconnection, budget rejection and cleanup. These used one-second phases, one CPU thread, 20% intensity, 8 MiB memory settings and at most 4 MiB of write reservations per file test. Storage ran on tmpfs.
 
 ## Additional Linux checks
 
@@ -21,6 +21,10 @@ Run the scripts individually after building the release executable. Wait for com
 The GPU and filesystem suite requires starting readings below 60 °C and stops at 70 °C. It requests 10% intensity and caps each file case at 4 MiB. The worker thermal rejection check only runs when a sensor already reads at least 40 °C. Never heat a system to trigger it. The low-space suite needs unprivileged user and mount namespaces. It does not fill the host drive.
 
 For independent comparisons, see the [fio and STREAM procedure](REFERENCE_VALIDATION.md).
+
+## GPU guard regression tests
+
+Run `python -m unittest discover -s scripts` on either platform. These tests use simulated driver and worker output. The Windows qualification script accepts fractional temperatures, checks every reported card against the ceiling and requires NVML telemetry for the selected GPU index. It rejects ambiguous names and index changes. A native run is still needed to verify driver and adapter behavior.
 
 ## Native Windows smoke qualification
 

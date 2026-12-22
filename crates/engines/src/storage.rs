@@ -405,6 +405,99 @@ fn prepare(job: &Job, cancel: &Cancellation, emit: &mut dyn FnMut(Event)) -> Res
         limitations,
     })
 }
+// A single outstanding read needs neither a separate completion thread nor
+// a channel wakeup for each cached block. Keep all elapsed time in the rate.
+#[cfg(target_os = "linux")]
+fn synchronous_reads(
+    job: &Job,
+    cancel: &Cancellation,
+    emit: &mut dyn FnMut(Event),
+    p: &Prepared,
+) -> Result<Measurements> {
+    use std::os::unix::fs::FileExt;
+
+    let c = &job.config;
+    let block = c.block_kib * 1024;
+    let blocks = c.file_mib * MIB / block as u64;
+    let file = options(p.direct).open(&p.path)?;
+    let mut data = Aligned::new(block)?;
+    let mut histogram = Histogram::<u64>::new(3).map_err(|e| Error::Invalid(e.to_string()))?;
+    let mut monitor = crate::Monitor::new(c.thermal_limit_c);
+    monitor.check()?;
+    let mut samples = Vec::new();
+    let mut rng = c.seed.wrapping_add(1);
+    let mut sequence = 0;
+    let mut total_latency = 0u128;
+    let mut last = Duration::ZERO;
+    let duration = Duration::from_secs(c.seconds);
+    let start = Instant::now();
+    loop {
+        let mut ops = 0;
+        let mut latency = 0u128;
+        let end = loop {
+            cancel.check()?;
+            monitor.check()?;
+            let index = if job.test == Test::RandomRead {
+                random(&mut rng) % blocks
+            } else {
+                sequence % blocks
+            };
+            let timer = Instant::now();
+            file.read_exact_at(data.bytes_mut(), index * block as u64)?;
+            let busy = timer.elapsed();
+            let ns = busy.as_nanos().max(1) as u64;
+            if c.verify && data.bytes() != p.expected.bytes() {
+                return Err(Error::Validation("storage data mismatch".into()));
+            }
+            histogram
+                .record(ns)
+                .map_err(|e| Error::Invalid(e.to_string()))?;
+            latency += u128::from(ns);
+            ops += 1;
+            sequence += 1;
+            if c.intensity < 100 {
+                crate::monitoring::pause(
+                    cancel,
+                    busy,
+                    c.intensity,
+                    duration.saturating_sub(start.elapsed()),
+                )?;
+            }
+            let now = start.elapsed();
+            if now >= duration || now - last >= Duration::from_millis(250) {
+                break now;
+            }
+        };
+        total_latency += latency;
+        let reading = sample(
+            job,
+            end.as_secs_f64(),
+            (end - last).as_secs_f64(),
+            (ops * block as u64, 0),
+            ops,
+            latency,
+            &monitor,
+        );
+        emit(Event::Sample(reading.clone()));
+        samples.push(reading);
+        last = end;
+        if end >= duration {
+            break;
+        }
+    }
+    cancel.check()?;
+    let bytes = sequence * block as u64;
+    Ok(Measurements {
+        samples,
+        histogram,
+        bytes,
+        total_latency,
+        elapsed: last.as_secs_f64(),
+        read_bytes: bytes,
+        write_bytes: 0,
+    })
+}
+
 fn run_one(
     job: &Job,
     cancel: &Cancellation,
@@ -421,6 +514,19 @@ fn run_one(
     let mut limitations = p.limitations.clone();
     cancel.check()?;
     emit(Event::Phase("Measuring completed I/O".into()));
+    #[cfg(target_os = "linux")]
+    if c.queue_depth == 1 && matches!(job.test, Test::SequentialRead | Test::RandomRead) {
+        let measurements = synchronous_reads(job, cancel, emit, p)?;
+        limitations.retain(|s| !s.starts_with("Queue depth uses"));
+        return Ok(finish(
+            job,
+            measurements,
+            budget,
+            direct,
+            limitations,
+            "synchronous pread",
+        ));
+    }
     #[cfg(target_os = "linux")]
     if c.queue_depth > 1 && job.test != Test::SyncLatency {
         match io_uring::IoUring::new(c.queue_depth as u32) {
@@ -684,7 +790,9 @@ fn finish(
         c.block_kib
     );
     r.latency = Some(latency(&histogram));
-    if budget.used() + block as u64 > c.write_budget_mib * MIB {
+    if !matches!(job.test, Test::SequentialRead | Test::RandomRead)
+        && budget.used() + block as u64 > c.write_budget_mib * MIB
+    {
         limitations
             .push("Write budget reached; execution stopped before the requested duration.".into());
     }
