@@ -68,6 +68,12 @@ if ((Get-FileHash $fixtureFile).Hash -ne $before -or @(Get-ChildItem -Force $occ
     (Test-Path $key) -or (Test-Path $link)) { throw "Refused install modified existing data" }
 # The initial preflight proved this disposable profile had no product key.
 # Refuse empty, partially populated and explicitly empty uninstall records.
+# Fresh runner profiles can lack the entire per-user Uninstall path.
+# CreateSubKey creates missing ancestors and preserves existing sibling entries.
+# Never force-create the product key over an existing registration.
+$parent = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Microsoft\Windows\CurrentVersion\Uninstall')
+$parent.Dispose()
+if (Test-Path -LiteralPath $key) { throw "Unexpected existing FlashTruth registration" }
 New-Item -Path $key | Out-Null
 try {
     foreach ($stage in 0..2) {

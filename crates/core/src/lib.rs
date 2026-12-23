@@ -730,18 +730,82 @@ pub struct BenchmarkResult {
     pub metadata: std::collections::BTreeMap<String, String>,
 }
 impl BenchmarkResult {
-    /// A one-sided sample cannot represent a requested mixture. Older reports
-    /// may have only the original limitation text, without direction counts.
+    /// Mixed runs need evidence of both directions. Preparation writes are
+    /// deliberately excluded. A missing legacy write count is not a zero.
+    pub fn mix_warning(&self) -> Option<&'static str> {
+        const ONE_SIDED: &str = "Only one I/O direction completed.";
+        const UNKNOWN: &str = "Read and write totals could not be verified.";
+        if self.test != Test::MixedIo || !(1..100).contains(&self.config.read_percent) {
+            return None;
+        }
+        if self
+            .limitations
+            .iter()
+            .any(|s| s.starts_with("Incomplete mix."))
+        {
+            return Some(ONE_SIDED);
+        }
+        let mut read = 0_u128;
+        let mut written = 0_u128;
+        let mut unknown = 0_u128;
+        for sample in &self.samples {
+            match sample.write_bytes {
+                Some(n) if n <= sample.bytes => {
+                    read += u128::from(sample.bytes - n);
+                    written += u128::from(n);
+                }
+                Some(_) => return Some(UNKNOWN),
+                None => unknown += u128::from(sample.bytes),
+            }
+        }
+        let block = self.config.block_kib as u128 * 1024;
+        let mut totals = [None; 2];
+        for (i, (known, bytes_key, ops_key)) in [
+            (read, "Read bytes", "Read operations"),
+            (written, "Write bytes", "Write operations"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for (key, multiplier) in [(bytes_key, 1), (ops_key, block)] {
+                let Some(value) = self.metadata.get(key) else {
+                    continue;
+                };
+                let Ok(n) = value.parse::<u64>() else {
+                    return Some(UNKNOWN);
+                };
+                let bytes = u128::from(n).checked_mul(multiplier);
+                if bytes == Some(0) {
+                    return Some(ONE_SIDED);
+                }
+                let Some(bytes) = bytes else {
+                    return Some(UNKNOWN);
+                };
+                if totals[i].is_some_and(|previous| previous != bytes)
+                    || (!self.samples.is_empty() && !(known..=known + unknown).contains(&bytes))
+                {
+                    return Some(UNKNOWN);
+                }
+                totals[i] = Some(bytes);
+            }
+        }
+        if let [Some(r), Some(w)] = totals
+            && !self.samples.is_empty()
+            && r.checked_add(w) != Some(read + written + unknown)
+        {
+            return Some(UNKNOWN);
+        }
+        if (read > 0 || totals[0].is_some()) && (written > 0 || totals[1].is_some()) {
+            None
+        } else if unknown == 0 && read + written > 0 {
+            Some(ONE_SIDED)
+        } else {
+            Some(UNKNOWN)
+        }
+    }
+
     pub fn incomplete_mix(&self) -> bool {
-        self.test == Test::MixedIo
-            && (1..100).contains(&self.config.read_percent)
-            && (["Read operations", "Write operations"]
-                .iter()
-                .any(|key| self.metadata.get(*key).is_some_and(|value| value == "0"))
-                || self
-                    .limitations
-                    .iter()
-                    .any(|s| s.starts_with("Incomplete mix.")))
+        self.mix_warning().is_some()
     }
 
     pub fn new(test: Test, config: Config, unit: &str, lower: bool, samples: Vec<Sample>) -> Self {

@@ -412,8 +412,8 @@ impl App {
                     self.request_run(self.jobs(self.selected.clone()));
                 }
                 ui.label(format!(
-                    "{} tests   ·   ~{} min {} s + setup",
-                    self.selected.len(),
+                    "{}   ·   ~{} min {} s + setup",
+                    count_label(self.selected.len(), "test"),
                     seconds / 60,
                     seconds % 60
                 ));
@@ -863,6 +863,9 @@ fn overview_matches_only_unambiguous_opengl_views() {
 
 #[test]
 fn overview_count_labels() {
+    assert_eq!(count_label(0, "test"), "0 tests");
+    assert_eq!(count_label(1, "test"), "1 test");
+    assert_eq!(count_label(2, "test"), "2 tests");
     assert_eq!(count_label(1, "thread"), "1 thread");
     assert_eq!(count_label(1, "reading"), "1 reading");
     assert_eq!(count_label(2, "thread"), "2 threads");

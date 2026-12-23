@@ -530,6 +530,65 @@ mod tests {
         );
     }
     #[test]
+    fn marker_free_mix_imports_require_both_directions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mix.json");
+        for (ratio, writes, excluded) in [
+            (50, [Some(0), Some(0)], true),
+            (50, [Some(4096), Some(4096)], true),
+            (50, [Some(0), Some(4096)], false),
+            (50, [None, Some(0)], true),
+            (50, [None, None], true),
+            (0, [Some(4096), Some(4096)], false),
+            (100, [Some(0), Some(0)], false),
+        ] {
+            let samples = writes
+                .into_iter()
+                .enumerate()
+                .map(|(i, write_bytes)| Sample {
+                    elapsed_s: (i + 1) as f64,
+                    value: 1.,
+                    bytes: 4096,
+                    operations: 1,
+                    write_bytes,
+                    latency_us: None,
+                    temperature_c: None,
+                    clock_mhz: None,
+                })
+                .collect();
+            let mut report = Report::new(Hardware::default());
+            let mut r = BenchmarkResult::new(
+                Test::MixedIo,
+                Config {
+                    read_percent: ratio,
+                    block_kib: 4,
+                    ..Default::default()
+                },
+                "MB/s",
+                false,
+                samples,
+            );
+            r.host_write_bytes = MIB;
+            report.results.push(r);
+            export(&report, &path).unwrap();
+            let imported = Report::read(&path).unwrap();
+            let r = &imported.results[0];
+            assert_eq!(r.incomplete_mix(), excluded);
+            assert_eq!(compatible(r, r), !excluded);
+            assert_eq!(compare(&imported, &imported).is_empty(), excluded);
+            if writes.contains(&None) {
+                assert!(r.mix_warning().unwrap().contains("verified"));
+            }
+            if ratio == 50 && !excluded {
+                let mut inconsistent = r.clone();
+                inconsistent
+                    .metadata
+                    .insert("Read bytes".into(), "8192".into());
+                assert!(!compatible(r, &inconsistent));
+            }
+        }
+    }
+    #[test]
     fn failed_export_preserves_existing_file() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("saved.unsupported");

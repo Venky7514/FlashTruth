@@ -4,11 +4,13 @@ FlashTruth 0.3.1 uses benchmark method 4. These checks cover functional behavior
 
 ## Automated checks
 
-Formatting, strict Clippy, 80 default Linux Rust tests and the optimized Linux workspace build passed. The beta core and engine libraries cross-compiled for Windows GNU LLVM. Both Linux package payloads matched the tested binary. Earlier packaging checks covered the Linux desktop launch and Windows installer build. See [build instructions](../BUILDING.md) for platform dependencies.
+Formatting, strict Clippy, 84 default Linux Rust tests and the optimized Linux workspace build passed. The beta core and engine libraries cross-compiled for Windows GNU LLVM. Both Linux package payloads matched the tested binary. Earlier packaging checks covered the Linux desktop launch and Windows installer build. See [build instructions](../BUILDING.md) for platform dependencies.
 
 Two opt-in Linux release suites covered all 47 workloads and 17 edge cases. Assertions included live units, graphics frame times, mixed I/O write accounting, JSON reopening and comparison, active cancellation, parent disconnection, budget rejection and cleanup. These used one-second phases, one CPU thread, 20% intensity, 8 MiB memory settings and at most 4 MiB of write reservations per file test. Storage ran on tmpfs.
 
 The 50% mixed control uses seed 2, QD2 and 4 KiB blocks. IOCP and io_uring request a read and a write in the first pair. Check actual completed operation counts separately from preparation writes. A one-sided run at a requested ratio between 0% and 100% reports an incomplete mix and cannot qualify both directions. Keep the observation even when a retry passes.
+
+For imported mixed I/O reports, remove the directional metadata and limitations in a disposable copy. Check explicit all-read and all-written samples, a read followed by a write in separate intervals, and a missing write counter. Only verified mixes should enter comparisons, overlays or scaling. Intentional 0% and 100% reads are single-direction controls. Confirm the warning still allows inspection of the excluded row. At 200% scale in an 820 × 600 window, check the Export label and scroll through the graph to the result cards.
 
 ## Additional Linux checks
 
@@ -25,6 +27,10 @@ The GPU and filesystem suite requires starting readings below 60 °C and stops a
 For independent comparisons, see the [fio and STREAM procedure](REFERENCE_VALIDATION.md).
 
 ## Windows distribution checks
+
+In a fresh Windows profile, test the exact packaged executable on a normal desktop and in a guest without working OpenGL. Windows retries with Vulkan or Direct3D 12 only if OpenGL fails before app creation. Check that the UI actually paints and responds, and that a single short memory run and its preferences survive restart. A graphics diagnostic alone does not count as a successful launch. Keep worker adapter checks separate from UI rendering.
+
+On the disposable hosted runner, verify installer testing with a missing per-user Uninstall parent and with an existing parent. The fixture may initialize missing ancestors. It must refuse an existing FlashTruth registration and preserve unrelated entries.
 
 The Python suite includes nine packaging tests for privacy, build flags, rejection of stale or unsafe inputs and portable checksums. The Windows CI workflow packages with the same command used locally. It tests copies with a VC runtime import, truncated headers, wrong architecture, missing resources, stale version and embedded debug paths. A separate test on a disposable GitHub-hosted runner checks metadata, SHA-256 digests, installed file identity, shortcut creation, registry values, refusal of an occupied custom folder, rollback after simulated registration failure, user file preservation and removal. It starts the installed worker with invalid input and verifies the parser response without starting a benchmark. Confirm the MSVC package in a clean Windows Sandbox without a preinstalled Visual C++ Redistributable before release. The upgrade fixture uses the current payload with an older registration version. It does not qualify migration from every historical release. A run of this workflow is required to confirm the new installer on Windows.
 

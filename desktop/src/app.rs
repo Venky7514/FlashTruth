@@ -1161,7 +1161,20 @@ impl App {
         }
     }
     fn results(&mut self, ui: &mut egui::Ui) {
+        // At extreme zoom the fixed header and plot can consume the entire
+        // viewport. Use one scroll region so measurements remain reachable.
+        if !self.report.results.is_empty() && ui.available_height() < 360. {
+            egui::ScrollArea::vertical()
+                .id_salt(("compact-results", self.results_epoch, self.result_index))
+                .show(ui, |ui| self.results_body(ui, true));
+        } else {
+            self.results_body(ui, false);
+        }
+    }
+
+    fn results_body(&mut self, ui: &mut egui::Ui, compact: bool) {
         ui.horizontal_wrapped(|ui| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             ui.label(RichText::new("Results").size(27.).strong());
             if ui.available_width() > 430. {
                 ui.colored_label(
@@ -1225,7 +1238,7 @@ impl App {
             });
             return;
         }
-        let docked = ui.available_width() >= 850. && ui.available_height() >= 350.;
+        let docked = !compact && ui.available_width() >= 850. && ui.available_height() >= 350.;
         if docked {
             let width = (ui.available_width() * 0.38).clamp(342., 520.);
             egui::Panel::right("test-table")
@@ -1247,8 +1260,11 @@ impl App {
             }
             let r = &self.report.results[self.result_index];
             ui.label(RichText::new(r.test.name()).strong().size(19.));
-            if r.incomplete_mix() {
-                ui.colored_label(AMBER, "Incomplete mix · Only reads or only writes finished. Excluded from comparisons.");
+            if let Some(reason) = r.mix_warning() {
+                ui.colored_label(
+                    AMBER,
+                    format!("Incomplete mix · {reason} Excluded from comparisons."),
+                );
             } else if ui.available_width() > 120. {
                 ui.colored_label(MINT, r.direction());
             }
@@ -1312,6 +1328,11 @@ impl App {
                 self.written_axis,
             );
         });
+        if compact {
+            self.notices(ui);
+            self.result_values(ui);
+            return;
+        }
         let graph = egui::Rect::from_min_max(
             egui::pos2(ui.min_rect().left(), graph_top),
             egui::pos2(ui.max_rect().right(), ui.cursor().min.y),
@@ -2058,7 +2079,7 @@ fn curve(
     let height = if id == "live_curve" {
         (ui.ctx().content_rect().height() - 405.).clamp(195., 680.)
     } else {
-        (ui.available_height() * 0.43).clamp(80., 400.)
+        (ui.available_height() * 0.43).clamp(140., 400.)
     };
     let mut chart = Plot::new((id, mode, bytes_axis, written_axis, temperature))
         .allow_scroll(false)
@@ -2336,6 +2357,35 @@ mod tests {
                     assert!(!labels.contains(&"Stop   Esc"));
                 }
             }
+        }
+    }
+
+    #[test]
+    fn compact_results_keep_export_on_one_line() {
+        let (tx, rx) = mpsc::channel();
+        let mut app = App::state(Preferences::default(), tx, rx);
+        app.report.results.push(measurement());
+        let ctx = egui::Context::default();
+        for width in [350., 390., 440., 495.] {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 240.),
+                )),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| app.results(ui));
+            output.textures_delta.clear();
+            let export = output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(t) if t.galley.text() == "Export" => Some(t),
+                    _ => None,
+                })
+                .expect("Export visible in compact results");
+            assert_eq!(export.galley.rows.len(), 1);
+            assert!(export.pos.x + export.galley.size().x <= width);
         }
     }
 
