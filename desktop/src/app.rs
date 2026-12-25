@@ -52,6 +52,8 @@ enum Message {
     Directory(PathBuf),
 }
 pub struct App {
+    #[cfg(windows)]
+    starting: bool,
     page: Page,
     category: Category,
     prefs: Preferences,
@@ -141,22 +143,35 @@ impl App {
             .unwrap_or_default();
         cc.egui_ctx.set_zoom_factor(prefs.scale);
         let (tx, rx) = mpsc::channel();
-        discover(tx.clone(), cc.egui_ctx.clone());
-        let mut app = Self::state(prefs, tx.clone(), rx);
+        let mut app = Self::state(prefs, tx, rx);
+        #[cfg(windows)]
+        {
+            app.starting = true;
+            if let Some(state) = &cc.wgpu_render_state {
+                crate::renderer::prepare_device(state);
+            }
+        }
+        #[cfg(not(windows))]
+        app.start_services(&cc.egui_ctx);
+        app
+    }
+    fn start_services(&mut self, ctx: &egui::Context) {
+        discover(self.tx.clone(), ctx.clone());
         if let Some(dirs) = directories::ProjectDirs::from("org", "FlashTruth", "FlashTruth") {
-            app.store = Some(snapshot::Store::start(
+            self.store = Some(snapshot::Store::start(
                 dirs.data_local_dir().join("last-run.json"),
-                tx,
-                cc.egui_ctx.clone(),
+                self.tx.clone(),
+                ctx.clone(),
             ));
         } else {
-            app.cache_error = "Local storage unavailable. Export results to keep them.".into();
+            self.cache_error = "Local storage unavailable. Export results to keep them.".into();
         }
-        app
     }
     fn state(prefs: Preferences, tx: Sender<Message>, rx: Receiver<Message>) -> Self {
         let selected = prefs.profile.tests();
         Self {
+            #[cfg(windows)]
+            starting: false,
             page: Page::Overview,
             category: Category::Storage,
             prefs,
@@ -1172,11 +1187,49 @@ impl App {
         }
     }
 
+    fn export_menu(&mut self, ui: &mut egui::Ui) {
+        if !self.report.results.is_empty() || !self.report.outcomes.is_empty() {
+            let narrow = ui.ctx().content_rect().width() < 420.;
+            ui.add_enabled_ui(!self.io_busy, |ui| {
+                ui.menu_button("Export", |ui| {
+                    for (ext, label) in [
+                        ("json", "Reopen or compare later · JSON"),
+                        ("html", "Readable offline report · HTML"),
+                        ("csv", "Spreadsheet data · CSV"),
+                        ("png", "Selected graph · PNG"),
+                    ] {
+                        if (matches!(ext, "json" | "html") || !self.report.results.is_empty())
+                            && ui
+                                .button(if narrow {
+                                    ext.to_uppercase()
+                                } else {
+                                    label.to_owned()
+                                })
+                                .clicked()
+                        {
+                            ui.close();
+                            self.export(ext, ui.ctx());
+                        }
+                    }
+                });
+            });
+        }
+    }
+
     fn results_body(&mut self, ui: &mut egui::Ui, compact: bool) {
+        let stacked = ui.available_width() < 660.;
+        if stacked {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Results").size(24.).strong());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    self.export_menu(ui);
+                });
+            });
+        }
         ui.horizontal_wrapped(|ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-            ui.label(RichText::new("Results").size(27.).strong());
-            if ui.available_width() > 430. {
+            if !stacked {
+                ui.label(RichText::new("Results").size(27.).strong());
                 ui.colored_label(
                     MUTED,
                     if self.restored {
@@ -1207,24 +1260,8 @@ impl App {
             {
                 self.open(true, ui.ctx());
             }
-            if !self.report.results.is_empty() || !self.report.outcomes.is_empty() {
-                ui.add_enabled_ui(!self.io_busy, |ui| {
-                    ui.menu_button("Export", |ui| {
-                        for (ext, label) in [
-                            ("json", "Reopen or compare later · JSON"),
-                            ("html", "Readable offline report · HTML"),
-                            ("csv", "Spreadsheet data · CSV"),
-                            ("png", "Selected graph · PNG"),
-                        ] {
-                            if (matches!(ext, "json" | "html") || !self.report.results.is_empty())
-                                && ui.button(label).clicked()
-                            {
-                                ui.close();
-                                self.export(ext, ui.ctx());
-                            }
-                        }
-                    });
-                });
+            if !stacked {
+                self.export_menu(ui);
             }
         });
         if self.report.results.is_empty() {
@@ -1810,6 +1847,10 @@ impl Drop for App {
 }
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        #[cfg(windows)]
+        if self.starting {
+            return;
+        }
         self.poll(ctx);
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.cancel();
@@ -1831,7 +1872,26 @@ impl eframe::App for App {
             }
         }
     }
-    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        #[cfg(windows)]
+        if self.starting {
+            // Render the actual overview before allowing any input or recovery work.
+            // A failed first upload or swapchain can still terminate this child safely.
+            if let Some(state) = _frame.wgpu_render_state() {
+                crate::renderer::finish_uploads(state);
+            }
+            if ui.ctx().cumulative_frame_nr() < 3 {
+                ui.disable();
+                self.shell(ui);
+                ui.ctx().request_repaint();
+                return;
+            }
+            if crate::renderer::activate().is_err() {
+                std::process::exit(3);
+            }
+            self.starting = false;
+            self.start_services(ui.ctx());
+        }
         self.shell(ui);
         if let Some(jobs) = &self.confirm {
             let count = jobs.iter().filter(|j| j.test.uses_files()).count();
@@ -2067,11 +2127,20 @@ fn curve(
     if points.iter().any(|p| p[1].abs() >= 1e4) {
         main_axis = main_axis.formatter(|mark, _| number(mark.value));
     }
+    // Scrollable content can be wider than the visible client area at high DPI.
+    // Keep the right tick labels clear of the overlay scrollbar.
+    let plot_width =
+        (ui.max_rect().right().min(ui.clip_rect().right()) - ui.cursor().left() - 12.).max(64.);
     let mut axes = vec![main_axis];
     if !temperatures.is_empty() {
         axes.push(
             AxisHints::new_y()
-                .label("Temperature °C")
+                .label(if plot_width < 440. {
+                    "°C"
+                } else {
+                    "Temperature °C"
+                })
+                .min_thickness(56.)
                 .placement(HPlacement::Right)
                 .formatter(move |mark, _| format!("{:.1}", mark.value / scale)),
         );
@@ -2098,6 +2167,7 @@ fn curve(
         chart = chart.legend(Legend::default());
     }
     chart
+        .width(plot_width)
         .height(height)
         .x_axis_label(x_label)
         .grid_color(Color32::from_rgb(78, 71, 105))
@@ -2364,17 +2434,33 @@ mod tests {
     fn compact_results_keep_export_on_one_line() {
         let (tx, rx) = mpsc::channel();
         let mut app = App::state(Preferences::default(), tx, rx);
-        app.report.results.push(measurement());
+        let mut result = measurement();
+        for sample in &mut result.samples {
+            sample.temperature_c = Some(58.);
+        }
+        app.report.results.push(result);
+        app.page = Page::Results;
+        app.show_temperature = true;
         let ctx = egui::Context::default();
-        for width in [350., 390., 440., 495.] {
+        let mut style = (*ctx.global_style()).clone();
+        theme(&mut style);
+        ctx.set_global_style(style);
+        // Physical client area after OS DPI and the application's 200% zoom.
+        for (width, height) in [
+            (300., 210.),
+            (328., 240.),
+            (388., 272.),
+            (418., 322.),
+            (495., 390.),
+        ] {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    egui::vec2(width, 240.),
+                    egui::vec2(width, height),
                 )),
                 ..Default::default()
             };
-            let mut output = ctx.run_ui(input, |ui| app.results(ui));
+            let mut output = ctx.run_ui(input, |ui| app.shell(ui));
             output.textures_delta.clear();
             let export = output
                 .shapes
@@ -2385,7 +2471,8 @@ mod tests {
                 })
                 .expect("Export visible in compact results");
             assert_eq!(export.galley.rows.len(), 1);
-            assert!(export.pos.x + export.galley.size().x <= width);
+            assert!(export.pos.x + export.galley.size().x <= width - 10.);
+            assert!(export.pos.y + export.galley.size().y <= height);
         }
     }
 

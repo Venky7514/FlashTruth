@@ -321,7 +321,22 @@ impl App {
         egui::CentralPanel::default()
             .frame(Frame::new().fill(BASE).inner_margin(margin))
             .show(ui, |ui| {
-                if narrow {
+                if narrow && (ui.available_width() < 460. || ui.available_height() < 320.) {
+                    let active = pages
+                        .iter()
+                        .find(|(page, _)| *page == self.page)
+                        .map_or("Settings", |(_, name)| *name);
+                    egui::ComboBox::from_id_salt("compact-navigation")
+                        .selected_text(active)
+                        .width(ui.available_width())
+                        .show_ui(ui, |ui| {
+                            for (page, name) in
+                                pages.into_iter().chain([(Page::Settings, "Settings")])
+                            {
+                                ui.selectable_value(&mut self.page, page, name);
+                            }
+                        });
+                } else if narrow {
                     ui.horizontal_wrapped(|ui| {
                         for (page, name) in pages.into_iter().chain([(Page::Settings, "Settings")])
                         {

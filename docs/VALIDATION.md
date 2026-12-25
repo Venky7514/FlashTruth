@@ -4,7 +4,7 @@ FlashTruth 0.3.1 uses benchmark method 4. These checks cover functional behavior
 
 ## Automated checks
 
-Formatting, strict Clippy, 84 default Linux Rust tests and the optimized Linux workspace build passed. The beta core and engine libraries cross-compiled for Windows GNU LLVM. Both Linux package payloads matched the tested binary. Earlier packaging checks covered the Linux desktop launch and Windows installer build. See [build instructions](../BUILDING.md) for platform dependencies.
+Formatting, strict Clippy, 88 default Linux Rust tests and the optimized Linux workspace build passed. The beta core and engine libraries cross-compiled for Windows GNU LLVM. Both Linux package payloads matched the tested binary. Earlier packaging checks covered the Linux desktop launch and Windows installer build. See [build instructions](../BUILDING.md) for platform dependencies.
 
 Two opt-in Linux release suites covered all 47 workloads and 17 edge cases. Assertions included live units, graphics frame times, mixed I/O write accounting, JSON reopening and comparison, active cancellation, parent disconnection, budget rejection and cleanup. These used one-second phases, one CPU thread, 20% intensity, 8 MiB memory settings and at most 4 MiB of write reservations per file test. Storage ran on tmpfs.
 
@@ -28,7 +28,9 @@ For independent comparisons, see the [fio and STREAM procedure](REFERENCE_VALIDA
 
 ## Windows distribution checks
 
-In a fresh Windows profile, test the exact packaged executable on a normal desktop and in a guest without working OpenGL. Windows retries with Vulkan or Direct3D 12 only if OpenGL fails before app creation. Check that the UI actually paints and responds, and that a single short memory run and its preferences survive restart. A graphics diagnostic alone does not count as a successful launch. Keep worker adapter checks separate from UI rendering.
+In a fresh Windows profile, test the exact packaged executable on a normal desktop and in a guest without working OpenGL. The Windows launcher tries OpenGL, Direct3D 12 and Vulkan in separate child processes, in that order. Identify the window by its renderer child PID. Each attempt has 30 seconds to render the initial overview and acknowledge readiness. A failed startup may advance to the next backend. After the launcher authorizes interaction, an unexpected exit must never restart a session. Verify a final native diagnostic when every backend fails. Check both installed and portable binaries with virtual graphics on and off. For Vulkan qualification, verify the staging upload and first frames in both MSVC and GNU builds. Capture stderr for device loss or queue errors. Check that the UI actually paints and responds, and that a single short memory run and its preferences survive restart. A graphics diagnostic alone does not count as a successful launch. Keep worker adapter checks separate from UI rendering.
+
+In the fresh profile, run a one-second Memory read from the installed desktop app and wait for worker cleanup. Confirm that no new `%TEMP%\flashtruth-session-*` directory or `%LOCALAPPDATA%\FlashTruth\FlashTruth\data\recovery\*.json` record remains. Keep `ownership.key`. Check stderr for error 145, restart the app and verify that the result is restored without a recovery warning. Repeat with cancellation and confirm the last successful result is unchanged.
 
 On the disposable hosted runner, verify installer testing with a missing per-user Uninstall parent and with an existing parent. The fixture may initialize missing ancestors. It must refuse an existing FlashTruth registration and preserve unrelated entries.
 

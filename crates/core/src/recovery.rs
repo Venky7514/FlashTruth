@@ -95,13 +95,34 @@ fn identity(path: &Path) -> Result<Vec<u64>> {
     }
     #[cfg(windows)]
     {
-        use std::os::windows::fs::MetadataExt;
-        if m.file_attributes() & 0x400 != 0 {
+        use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+        use windows_sys::Win32::Storage::FileSystem::{
+            BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+            FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, GetFileInformationByHandle,
+        };
+        // Some Windows filesystems synthesize creation time from mutable metadata.
+        // Identify the directory itself, even when deleting its children changes that time.
+        let directory = OpenOptions::new()
+            .access_mode(0)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)?;
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        // SAFETY: directory owns the handle and info is writable for the duration of the call.
+        if unsafe { GetFileInformationByHandle(directory.as_raw_handle(), &mut info) } == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        if info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY == 0
+            || info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        {
             return Err(Error::Safety(
                 "reparse points are not recoverable owned directories".into(),
             ));
         }
-        Ok(vec![m.creation_time()])
+        let index = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+        if index == 0 {
+            return Err(Error::Safety("directory file ID unavailable".into()));
+        }
+        Ok(vec![u64::from(info.dwVolumeSerialNumber), index])
     }
     #[cfg(not(any(unix, windows)))]
     {
@@ -137,7 +158,17 @@ fn cleanup(record: &Path, key: &[u8; 32]) -> Result<bool> {
         fs::remove_file(record)?;
         return Ok(true);
     }
-    if claim.path.canonicalize()? != claim.path || identity(&claim.path)? != claim.identity {
+    let expected = identity(&claim.path)?;
+    let matches = expected == claim.identity;
+    // Older Windows journals stored only creation time. Authenticate those as
+    // before, then pin the observed volume and file ID for all further checks.
+    #[cfg(windows)]
+    let matches = matches || {
+        use std::os::windows::fs::MetadataExt;
+        claim.identity.len() == 1
+            && claim.identity[0] == fs::symlink_metadata(&claim.path)?.creation_time()
+    };
+    if claim.path.canonicalize()? != claim.path || !matches {
         return Err(Error::Safety(
             "owned directory was replaced or relocated; untouched".into(),
         ));
@@ -162,13 +193,28 @@ fn cleanup(record: &Path, key: &[u8; 32]) -> Result<bool> {
         Err(std::fs::TryLockError::Error(e)) => return Err(e.into()),
     }
     // Revalidate after taking the exclusive lease, before any recursive deletion.
-    if identity(&claim.path)? != claim.identity {
+    if identity(&claim.path)? != expected {
         return Err(Error::Safety(
             "owned directory changed during recovery".into(),
         ));
     }
-    fs::remove_dir_all(&claim.path)?;
+    let removal = fs::remove_dir_all(&claim.path);
     drop(lease);
+    // Windows can keep the deleted lease pending until our handle closes
+    // (ERROR_DIR_NOT_EMPTY). Never repeat recursive deletion without the lock.
+    match removal {
+        Ok(()) => {}
+        #[cfg(windows)]
+        Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty => {
+            if identity(&claim.path)? != expected {
+                return Err(Error::Safety(
+                    "owned directory changed during cleanup".into(),
+                ));
+            }
+            fs::remove_dir(&claim.path)?;
+        }
+        Err(e) => return Err(e.into()),
+    }
     fs::remove_file(record)?;
     Ok(true)
 }
@@ -259,6 +305,61 @@ impl Drop for OwnedDirectory {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn close_removes_workspace_and_record_after_worker_exit() {
+        let base = tempfile::tempdir().unwrap();
+        let journal = tempfile::tempdir().unwrap();
+        let owned = OwnedDirectory::create(base.path(), journal.path()).unwrap();
+        let path = owned.path.clone();
+        let record = owned.record.clone();
+        let worker = OwnedDirectory::worker_lease(&path).unwrap().unwrap();
+        fs::create_dir(path.join("scratch")).unwrap();
+        fs::write(path.join("scratch/data"), b"test").unwrap();
+        drop(worker);
+        owned.close().unwrap();
+        assert!(!path.try_exists().unwrap());
+        assert!(!record.try_exists().unwrap());
+        let summary = OwnedDirectory::recover(journal.path()).unwrap();
+        assert_eq!(
+            (summary.removed, summary.active, summary.rejected),
+            (0, 0, 0)
+        );
+    }
+    #[cfg(windows)]
+    #[test]
+    fn accepts_authenticated_legacy_creation_time() {
+        use std::os::windows::fs::MetadataExt;
+        let base = tempfile::tempdir().unwrap();
+        let journal = tempfile::tempdir().unwrap();
+        let owned = OwnedDirectory::create(base.path(), journal.path()).unwrap();
+        let mut claim = read_claim(&owned.record, &owned.key).unwrap();
+        claim.identity = vec![fs::symlink_metadata(&claim.path).unwrap().creation_time()];
+        let signature = signature(&claim, &owned.key).unwrap();
+        serde_json::to_writer(
+            File::create(&owned.record).unwrap(),
+            &Envelope { claim, signature },
+        )
+        .unwrap();
+        owned.close().unwrap();
+    }
+    #[test]
+    fn replacement_with_copied_marker_is_preserved() {
+        let base = tempfile::tempdir().unwrap();
+        let journal = tempfile::tempdir().unwrap();
+        let mut owned = OwnedDirectory::create(base.path(), journal.path()).unwrap();
+        owned.lease.take();
+        let path = owned.path.clone();
+        let moved = base.path().join("original");
+        fs::rename(&path, &moved).unwrap();
+        fs::create_dir(&path).unwrap();
+        for name in [".flashtruth-owner", ".flashtruth-lease"] {
+            fs::copy(moved.join(name), path.join(name)).unwrap();
+        }
+        fs::write(path.join("keep"), b"user").unwrap();
+        assert!(owned.close().is_err());
+        assert_eq!(fs::read(path.join("keep")).unwrap(), b"user");
+        assert!(moved.exists());
+    }
     #[test]
     fn recover_only_owned() {
         let d = tempfile::tempdir().unwrap();
