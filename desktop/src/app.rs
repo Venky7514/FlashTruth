@@ -103,13 +103,34 @@ fn prefs_path() -> Option<PathBuf> {
     directories::ProjectDirs::from("org", "FlashTruth", "FlashTruth")
         .map(|d| d.config_dir().join("preferences.toml"))
 }
+fn recovery_notice(summary: &recovery::RecoverySummary, manual: bool) -> String {
+    let recovered = if manual {
+        count_label(summary.removed, "abandoned directory")
+    } else {
+        count_label(summary.removed, "abandoned workspace")
+    };
+    let mut message = format!("Recovered {recovered}.");
+    if manual {
+        message.push_str(&format!(
+            " {}.",
+            count_label(summary.active, "active lease")
+        ));
+    }
+    if manual || summary.rejected > 0 {
+        message.push_str(&format!(
+            " Left {} untouched.",
+            count_label(summary.rejected, "unverifiable entry")
+        ));
+    }
+    message
+}
 fn discover(tx: Sender<Message>, ctx: egui::Context) {
     std::thread::spawn(move || {
         if let Ok(path) = crate::worker::journal_path() {
             match recovery::OwnedDirectory::recover(&path) {
                 Ok(summary) => {
                     if summary.removed > 0 || summary.rejected > 0 {
-                        let _=tx.send(Message::Status(format!("Recovered {} abandoned workspaces; {} unverifiable entries left untouched.",summary.removed,summary.rejected)));
+                        let _ = tx.send(Message::Status(recovery_notice(&summary, false)));
                     }
                 }
                 Err(e) => {
@@ -1753,10 +1774,7 @@ impl App {
                 let result = crate::worker::journal_path()
                     .and_then(|p| recovery::OwnedDirectory::recover(&p));
                 let message = match result {
-                    Ok(r) => format!(
-                        "Recovered {} abandoned directories; {} active leases; {} unverifiable entries left untouched",
-                        r.removed, r.active, r.rejected
-                    ),
+                    Ok(r) => recovery_notice(&r, true),
                     Err(e) => e.to_string(),
                 };
                 let _ = tx.send(Message::Status(message));
@@ -2123,10 +2141,13 @@ fn curve(
     } else {
         vec![]
     };
-    let mut main_axis = AxisHints::new_y().label(axis);
-    if points.iter().any(|p| p[1].abs() >= 1e4) {
-        main_axis = main_axis.formatter(|mark, _| number(mark.value));
-    }
+    let main_axis = AxisHints::new_y().label(axis).formatter(|mark, _| {
+        if mark.value.abs() >= 1e4 {
+            number(mark.value)
+        } else {
+            egui::emath::format_with_decimals_in_range(mark.value, 0..=6)
+        }
+    });
     // Scrollable content can be wider than the visible client area at high DPI.
     // Keep the right tick labels clear of the overlay scrollbar.
     let plot_width =
@@ -2171,7 +2192,11 @@ fn curve(
         .height(height)
         .x_axis_label(x_label)
         .grid_color(Color32::from_rgb(78, 71, 105))
-        .grid_spacing(30.0..=82.0)
+        // A base-10 grid can round a 30-point step up to nearly 300 points,
+        // leaving a short plot without any ticks. Keep both y axes aligned
+        // with a shared step between 24 and 48 logical points.
+        .grid_spacing(24.0..=64.0)
+        .y_grid_spacer(egui_plot::log_grid_spacer(2))
         .custom_y_axes(axes)
         .label_formatter(move |hover| {
             let egui_plot::HoverPosition::NearDataPoint {
@@ -2425,6 +2450,99 @@ mod tests {
                 } else {
                     assert!(labels.contains(&"Results") && labels.contains(&"Average"));
                     assert!(!labels.contains(&"Stop   Esc"));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn recovery_counts_use_singular_only_for_one() {
+        for (n, workspace, directory, lease, entry) in [
+            (0, "workspaces", "directories", "leases", "entries"),
+            (1, "workspace", "directory", "lease", "entry"),
+            (2, "workspaces", "directories", "leases", "entries"),
+        ] {
+            let summary = recovery::RecoverySummary {
+                removed: n,
+                active: n,
+                rejected: n,
+            };
+            let tail = format!(" Left {n} unverifiable {entry} untouched.");
+            assert_eq!(
+                recovery_notice(&summary, false),
+                format!(
+                    "Recovered {n} abandoned {workspace}.{}",
+                    if n == 0 { "" } else { &tail }
+                )
+            );
+            assert_eq!(
+                recovery_notice(&summary, true),
+                format!("Recovered {n} abandoned {directory}. {n} active {lease}.{tail}")
+            );
+        }
+    }
+
+    #[test]
+    fn results_render_numeric_ticks_on_both_vertical_axes() {
+        for zoom in [1., 2.] {
+            for (width, height) in [(970., 680.), (1045., 805.), (820., 600.)] {
+                let ctx = egui::Context::default();
+                let mut style = (*ctx.global_style()).clone();
+                theme(&mut style);
+                ctx.set_global_style(style);
+                let scale = 1.25 * zoom;
+                ctx.set_pixels_per_point(scale);
+                let size = egui::vec2(width, height) / scale;
+                for peak in [6.03, 73.4, 505., 3120.] {
+                    let mut samples = measurement().samples;
+                    for (i, sample) in samples.iter_mut().enumerate() {
+                        sample.value = peak * (0.9 + i as f64 / 70.);
+                        sample.temperature_c = Some(57. + (i % 2) as f32);
+                    }
+                    let mut ticks = [Vec::new(), Vec::new()];
+                    // Let egui measure the axis widths before checking the painted text.
+                    for _ in 0..3 {
+                        let input = egui::RawInput {
+                            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                            ..Default::default()
+                        };
+                        let mut output = ctx.run_ui(input, |ui| {
+                            curve(
+                                ui,
+                                &samples,
+                                "MB/s",
+                                0,
+                                None,
+                                true,
+                                "result_curve",
+                                &[],
+                                false,
+                                false,
+                            );
+                        });
+                        output.textures_delta.clear();
+                        ticks = [Vec::new(), Vec::new()];
+                        for shape in output.shapes {
+                            if let egui::Shape::Text(t) = shape.shape {
+                                let text = t.galley.text();
+                                let rect = egui::Rect::from_min_size(t.pos, t.galley.size());
+                                if text.parse::<f64>().is_ok()
+                                    && shape.clip_rect.contains_rect(rect)
+                                {
+                                    if rect.center().x < size.x * 0.25 && text != "0" {
+                                        ticks[0].push(text.to_owned());
+                                    } else if rect.center().x > size.x * 0.75 && text.contains('.')
+                                    {
+                                        ticks[1].push(text.to_owned());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    assert!(
+                        ticks.iter().all(|axis| axis.len() >= 2),
+                        "{size:?} peak {peak} ticks {ticks:?}"
+                    );
                 }
             }
         }

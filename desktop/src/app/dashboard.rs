@@ -773,7 +773,15 @@ impl App {
 }
 
 pub(super) fn count_label(n: usize, name: &str) -> String {
-    format!("{n} {name}{}", if n == 1 { "" } else { "s" })
+    if n == 1 {
+        format!("{n} {name}")
+    } else if let Some(stem) = name.strip_suffix('y')
+        && !stem.ends_with(['a', 'e', 'i', 'o', 'u'])
+    {
+        format!("{n} {stem}ies")
+    } else {
+        format!("{n} {name}s")
+    }
 }
 
 // Group backend views only for display. Do not change the worker's adapter index.

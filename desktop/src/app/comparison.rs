@@ -39,7 +39,7 @@ pub(super) fn mean_latency(r: &BenchmarkResult) -> Option<f64> {
             count += weight;
         }
     }
-    (count > 0.).then(|| sum / count)
+    if count > 0. { Some(sum / count) } else { None }
 }
 
 pub(super) fn delay(us: f64) -> String {
@@ -72,7 +72,11 @@ const VIEWS: [(&str, &str, &str); 11] = [
 ];
 fn mean(values: impl Iterator<Item = f64>) -> Option<f64> {
     let (sum, count) = values.fold((0., 0usize), |(sum, n), x| (sum + x, n + 1));
-    (count > 0).then(|| sum / count as f64)
+    if count > 0 {
+        Some(sum / count as f64)
+    } else {
+        None
+    }
 }
 fn cells(r: &BenchmarkResult, view: usize) -> [String; 2] {
     let s = &r.summary;
@@ -372,6 +376,9 @@ mod tests {
     #[test]
     fn missing_and_zero_are_distinct() {
         let mut r = measurement();
+        assert_eq!(mean(std::iter::empty()), None);
+        assert_eq!(mean([0.].into_iter()), Some(0.));
+        assert_eq!(mean_latency(&r), None);
         assert_eq!(peak_temp(&r), None);
         assert_eq!(cells(&r, 1), ["—", "—"]);
         r.samples[2].temperature_c = Some(0.);
