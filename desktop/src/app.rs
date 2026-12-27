@@ -12,12 +12,73 @@ use std::{
     sync::mpsc::{self, Receiver, Sender},
     time::Duration,
 };
+struct Palette {
+    base: Color32,
+    panel: Color32,
+    edge: Color32,
+    text: Color32,
+    tint: Color32,
+    coral: Color32,
+    mint: Color32,
+    sky: Color32,
+    accent: Color32,
+    muted: Color32,
+    amber: Color32,
+    canvas: Color32,
+    button: Color32,
+    hover: Color32,
+    warning: Color32,
+    grid: Color32,
+    danger: Color32,
+}
+const DARK: Palette = Palette {
+    base: Color32::from_rgb(28, 26, 43),
+    panel: Color32::from_rgb(39, 37, 58),
+    edge: Color32::from_rgb(64, 60, 86),
+    text: Color32::from_rgb(239, 234, 255),
+    tint: Color32::from_rgb(70, 54, 100),
+    coral: Color32::from_rgb(255, 148, 170),
+    mint: Color32::from_rgb(148, 226, 202),
+    sky: Color32::from_rgb(145, 197, 255),
+    accent: Color32::from_rgb(203, 166, 247),
+    muted: Color32::from_rgb(186, 181, 210),
+    amber: Color32::from_rgb(255, 190, 150),
+    canvas: Color32::from_rgb(21, 20, 34),
+    button: Color32::from_rgb(59, 55, 81),
+    hover: Color32::from_rgb(81, 72, 107),
+    warning: Color32::from_rgb(62, 46, 55),
+    grid: Color32::from_rgb(78, 71, 105),
+    danger: Color32::from_rgb(81, 40, 62),
+};
+const LIGHT: Palette = Palette {
+    base: Color32::from_rgb(246, 247, 252),
+    panel: Color32::from_rgb(255, 255, 255),
+    edge: Color32::from_rgb(205, 210, 229),
+    text: Color32::from_rgb(33, 34, 58),
+    tint: Color32::from_rgb(226, 218, 255),
+    coral: Color32::from_rgb(165, 33, 70),
+    mint: Color32::from_rgb(0, 105, 87),
+    sky: Color32::from_rgb(24, 87, 154),
+    accent: Color32::from_rgb(91, 54, 166),
+    muted: Color32::from_rgb(83, 87, 114),
+    amber: Color32::from_rgb(148, 68, 15),
+    canvas: Color32::from_rgb(250, 250, 255),
+    button: Color32::from_rgb(233, 235, 247),
+    hover: Color32::from_rgb(218, 212, 248),
+    warning: Color32::from_rgb(255, 241, 223),
+    grid: Color32::from_rgb(167, 171, 194),
+    danger: Color32::from_rgb(255, 224, 232),
+};
+
+fn palette(ui: &egui::Ui) -> &'static Palette {
+    if ui.visuals().dark_mode {
+        &DARK
+    } else {
+        &LIGHT
+    }
+}
+
 const PRODUCT_VERSION: &str = env!("FLASHTRUTH_VERSION");
-const MINT: Color32 = Color32::from_rgb(148, 226, 202);
-const SKY: Color32 = Color32::from_rgb(145, 197, 255);
-const ACCENT: Color32 = Color32::from_rgb(203, 166, 247);
-const MUTED: Color32 = Color32::from_rgb(186, 181, 210);
-const AMBER: Color32 = Color32::from_rgb(255, 190, 150);
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     Overview,
@@ -32,6 +93,17 @@ struct Preferences {
     config: Config,
     profile: Profile,
     scale: f32,
+    #[serde(default)]
+    dark_mode: bool,
+}
+impl Preferences {
+    fn theme(&self) -> egui::ThemePreference {
+        if self.dark_mode {
+            egui::ThemePreference::Dark
+        } else {
+            egui::ThemePreference::Light
+        }
+    }
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -39,6 +111,7 @@ impl Default for Preferences {
             config: Config::default(),
             profile: Profile::Quick,
             scale: 1.0,
+            dark_mode: false,
         }
     }
 }
@@ -152,16 +225,17 @@ fn discover(tx: Sender<Message>, ctx: egui::Context) {
 }
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let mut style = (*cc.egui_ctx.style_of(egui::Theme::Dark)).clone();
-        style.visuals = egui::Visuals::dark();
-        theme(&mut style);
-        cc.egui_ctx.set_theme(egui::ThemePreference::Dark);
-        cc.egui_ctx.set_style_of(egui::Theme::Dark, style);
+        for appearance in [egui::Theme::Light, egui::Theme::Dark] {
+            let mut style = (*cc.egui_ctx.style_of(appearance)).clone();
+            theme(&mut style);
+            cc.egui_ctx.set_style_of(appearance, style);
+        }
         let prefs = prefs_path()
             .and_then(|p| std::fs::read_to_string(p).ok())
             .and_then(|s| toml::from_str::<Preferences>(&s).ok())
             .filter(|p| p.config.validate().is_ok() && (0.75..=2.).contains(&p.scale))
             .unwrap_or_default();
+        cc.egui_ctx.set_theme(prefs.theme());
         cc.egui_ctx.set_zoom_factor(prefs.scale);
         let (tx, rx) = mpsc::channel();
         let mut app = Self::state(prefs, tx, rx);
@@ -627,13 +701,15 @@ impl App {
                 .into();
     }
     fn title(ui: &mut egui::Ui, title: &str, subtitle: &str) {
+        let colors = palette(ui);
         ui.label(RichText::new(title).size(27.).strong());
-        ui.label(RichText::new(subtitle).color(MUTED));
+        ui.label(RichText::new(subtitle).color(colors.muted));
         ui.add_space(4.);
     }
     fn profile(&mut self, ui: &mut egui::Ui) {
+        let colors = palette(ui);
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Profile").color(MUTED));
+            ui.label(RichText::new("Profile").color(colors.muted));
             for p in [
                 Profile::Quick,
                 Profile::Standard,
@@ -652,6 +728,7 @@ impl App {
         });
     }
     fn config(&mut self, ui: &mut egui::Ui) {
+        let colors = palette(ui);
         let before = self.prefs.config.clone();
         let c = &mut self.prefs.config;
         let width = ui.available_width();
@@ -731,10 +808,11 @@ impl App {
                 "Random presets use 4 KiB blocks. Scaling runs override this explicitly.",
             )
             .small()
-            .color(MUTED),
+            .color(colors.muted),
         );
     }
     fn benchmarks(&mut self, ui: &mut egui::Ui) {
+        let colors = palette(ui);
         Self::title(
             ui,
             "Benchmarks",
@@ -839,7 +917,7 @@ impl App {
                 if ui
                     .add_enabled(
                         !chosen.is_empty() && !self.discovering && !self.io_busy,
-                        primary(&format!("Run selected ({})", chosen.len())),
+                        primary(ui, &format!("Run selected ({})", chosen.len())),
                     )
                     .clicked()
                 {
@@ -847,7 +925,7 @@ impl App {
                     self.request_run(self.jobs(chosen));
                 }
                 ui.colored_label(
-                    MUTED,
+                    colors.muted,
                     format!(
                         "~{seconds} s + setup    ·    {:.0} MiB peak allocation",
                         peak as f64 / MIB as f64
@@ -886,7 +964,7 @@ impl App {
                         }
                         if ui.available_width() > 80. {
                             ui.colored_label(
-                                MUTED,
+                                colors.muted,
                                 format!("~{} s", test.estimated_seconds(&self.prefs.config)),
                             );
                         }
@@ -894,7 +972,7 @@ impl App {
                 });
                 if test.intensive() {
                     ui.colored_label(
-                        AMBER,
+                        colors.amber,
                         if test == Test::VramIntegrity {
                             "Intensive · explicit selection only"
                         } else {
@@ -902,9 +980,9 @@ impl App {
                         },
                     );
                 }
-                ui.label(RichText::new(test.purpose()).color(MUTED));
+                ui.label(RichText::new(test.purpose()).color(colors.muted));
                 egui::CollapsingHeader::new(
-                    RichText::new(format!("How it works  ·  {}", test.unit())).color(SKY),
+                    RichText::new(format!("How it works  ·  {}", test.unit())).color(colors.sky),
                 )
                 .id_salt(test.name())
                 .show(ui, |ui| {
@@ -966,13 +1044,14 @@ impl App {
         });
     }
     fn stress(&mut self, ui: &mut egui::Ui) {
+        let colors = palette(ui);
         Self::title(
             ui,
             "Stress tests",
             "Explicit, bounded load. A completed run is evidence for its tested duration only.",
         );
         ui.colored_label(
-            AMBER,
+            colors.amber,
             "Stress testing generates heat and consumes power. Save your work first.",
         );
         ui.label("Unavailable or incomplete sensor coverage means the application cannot guarantee thermal protection.");
@@ -1060,6 +1139,7 @@ impl App {
         }
     }
     fn health(&mut self, ui: &mut egui::Ui) {
+        let colors = palette(ui);
         Self::title(
             ui,
             "Health & observations",
@@ -1120,7 +1200,7 @@ impl App {
         surface(ui, |ui| {
             ui.strong("Graphics & PCIe");
             if h.pcie_links.is_empty() && h.gpu_memory.is_empty() {
-                ui.colored_label(MUTED, "No link or GPU memory readings available");
+                ui.colored_label(colors.muted, "No link or GPU memory readings available");
             }
             for p in &h.pcie_links {
                 row(
@@ -1154,7 +1234,7 @@ impl App {
         surface(ui, |ui| {
             ui.strong("Temperatures & device health");
             if h.sensors.is_empty() {
-                ui.colored_label(AMBER, "Temperature sensors unavailable");
+                ui.colored_label(colors.amber, "Temperature sensors unavailable");
             }
             for s in &h.sensors {
                 row(
@@ -1238,6 +1318,7 @@ impl App {
     }
 
     fn results_body(&mut self, ui: &mut egui::Ui, compact: bool) {
+        let colors = palette(ui);
         let stacked = ui.available_width() < 660.;
         if stacked {
             ui.horizontal(|ui| {
@@ -1252,7 +1333,7 @@ impl App {
             if !stacked {
                 ui.label(RichText::new("Results").size(27.).strong());
                 ui.colored_label(
-                    MUTED,
+                    colors.muted,
                     if self.restored {
                         "Last saved run"
                     } else if self.viewing_imported {
@@ -1290,7 +1371,7 @@ impl App {
             surface(ui, |ui| {
                 ui.heading("No completed measurements");
                 ui.label("Choose a benchmark or open a saved JSON report.");
-                if ui.add(primary("Choose benchmark")).clicked() {
+                if ui.add(primary(ui, "Choose benchmark")).clicked() {
                     self.page = Page::Benchmarks;
                 }
             });
@@ -1320,11 +1401,11 @@ impl App {
             ui.label(RichText::new(r.test.name()).strong().size(19.));
             if let Some(reason) = r.mix_warning() {
                 ui.colored_label(
-                    AMBER,
+                    colors.amber,
                     format!("Incomplete mix · {reason} Excluded from comparisons."),
                 );
             } else if ui.available_width() > 120. {
-                ui.colored_label(MINT, r.direction());
+                ui.colored_label(colors.mint, r.direction());
             }
         });
         if !docked && self.table.open {
@@ -1368,7 +1449,7 @@ impl App {
             if r.samples.iter().any(|s| s.temperature_c.is_some()) {
                 ui.checkbox(
                     &mut self.show_temperature,
-                    RichText::new("Temperature").color(AMBER),
+                    RichText::new("Temperature").color(colors.amber),
                 );
             }
         });
@@ -1426,6 +1507,7 @@ impl App {
     }
 
     fn run_log(&self, ui: &mut egui::Ui) {
+        let colors = palette(ui);
         if !self.report.outcomes.is_empty() {
             egui::CollapsingHeader::new(format!("Run log ({})", self.report.outcomes.len()))
                 .default_open(self.report.results.is_empty())
@@ -1436,9 +1518,9 @@ impl App {
                         }
                         ui.colored_label(
                             if outcome.status == "Completed" {
-                                ACCENT
+                                colors.accent
                             } else {
-                                AMBER
+                                colors.amber
                             },
                             format!(
                                 "{} / {} · {:.1}s · {} reported error events: {}",
@@ -1455,10 +1537,11 @@ impl App {
     }
 
     fn result_values(&mut self, ui: &mut egui::Ui) {
+        let colors = palette(ui);
         let r = &self.report.results[self.result_index];
         measurements::highlights(ui, r);
         ui.strong(r.takeaway());
-        ui.colored_label(MUTED, r.test.purpose());
+        ui.colored_label(colors.muted, r.test.purpose());
         egui::CollapsingHeader::new("How to read this result").show(ui, |ui| {
             ui.label(r.test.description());
             ui.label("Start and end use the first and last fifth of the readings, rounded down to at least one reading each. Compare runs with matching settings and power mode.");
@@ -1470,7 +1553,7 @@ impl App {
         });
         if r.implementation.ends_with(" · Preview build") {
             ui.colored_label(
-                AMBER,
+                colors.amber,
                 "Preview measurement. Use a release build for performance comparisons.",
             );
         }
@@ -1479,7 +1562,7 @@ impl App {
             count_label(r.samples.len(), "reading")
         ))
         .show(ui, |ui| {
-            ui.colored_label(MUTED, &r.implementation);
+            ui.colored_label(colors.muted, &r.implementation);
             statistics_panel(ui, r);
         });
         egui::CollapsingHeader::new("Recorded hardware").show(ui, |ui| {
@@ -1629,7 +1712,7 @@ impl App {
                 .x_axis_label(dimension)
                 .y_axis_label(&r.unit)
                 .show(ui, |plot| {
-                    plot.line(Line::new("Measured mean", points.clone()).color(ACCENT));
+                    plot.line(Line::new("Measured mean", points.clone()).color(colors.accent));
                 });
             if dim == 1 {
                 let base = points[0];
@@ -1693,7 +1776,7 @@ impl App {
                 .any(BenchmarkResult::incomplete_mix)
             {
                 ui.colored_label(
-                    AMBER,
+                    colors.amber,
                     "Incomplete mixed I/O runs are excluded from comparisons.",
                 );
             }
@@ -1724,6 +1807,16 @@ impl App {
             .changed()
         {
             ui.ctx().set_zoom_factor(self.prefs.scale);
+        }
+        ui.separator();
+        let previous = self.prefs.dark_mode;
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Appearance");
+            ui.selectable_value(&mut self.prefs.dark_mode, false, "Light");
+            ui.selectable_value(&mut self.prefs.dark_mode, true, "Dark");
+        });
+        if previous != self.prefs.dark_mode {
+            ui.ctx().set_theme(self.prefs.theme());
         }
         ui.separator();
         ui.strong("Last run");
@@ -1891,6 +1984,7 @@ impl eframe::App for App {
         }
     }
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let colors = palette(ui);
         #[cfg(windows)]
         if self.starting {
             // Render the actual overview before allowing any input or recovery work.
@@ -1928,7 +2022,7 @@ impl eframe::App for App {
                     ui.label(format!("Target · {}",job.directory.display()));
                 }
                 ui.label("The limit includes preparation. Each test checks for 1 GiB of free space beyond its planned files. Only new files inside application-owned directories are used.");
-                if large {ui.colored_label(AMBER,"Write-intensive workloads consume SSD endurance and may expose thermal or device faults.");}
+                if large {ui.colored_label(colors.amber,"Write-intensive workloads consume SSD endurance and may expose thermal or device faults.");}
                 ui.horizontal(|ui| {
                     accepted=ui.button("Confirm and run").clicked();
                     declined=ui.button("Cancel").clicked();
@@ -1984,26 +2078,28 @@ fn statistics_panel(ui: &mut egui::Ui, r: &BenchmarkResult) {
 }
 
 fn row(ui: &mut egui::Ui, key: &str, value: &str) {
+    let colors = palette(ui);
     let width = ui.available_width();
     if width < 400. {
-        ui.colored_label(MUTED, key);
+        ui.colored_label(colors.muted, key);
         ui.label(value);
     } else {
         ui.horizontal_top(|ui| {
             ui.allocate_ui(egui::vec2((width * 0.36).min(270.), 18.), |ui| {
-                ui.colored_label(MUTED, key);
+                ui.colored_label(colors.muted, key);
             });
             ui.label(value);
         });
     }
 }
 fn finding(ui: &mut egui::Ui, f: &diagnostics::Finding) {
+    let colors = palette(ui);
     egui::Frame::new()
-        .fill(Color32::from_rgb(62, 46, 55))
+        .fill(colors.warning)
         .inner_margin(12)
         .corner_radius(5)
         .show(ui, |ui| {
-            ui.label(RichText::new(&f.title).strong().color(AMBER));
+            ui.label(RichText::new(&f.title).strong().color(colors.amber));
             ui.label(format!(
                 "{} · confidence {} · {}",
                 f.severity, f.confidence, f.evidence
@@ -2072,6 +2168,7 @@ fn curve(
     bytes_axis: bool,
     written_axis: bool,
 ) {
+    let colors = palette(ui);
     if samples.is_empty() {
         return;
     }
@@ -2192,7 +2289,7 @@ fn curve(
         .width(plot_width)
         .height(height)
         .x_axis_label(x_label)
-        .grid_color(Color32::from_rgb(78, 71, 105))
+        .grid_color(colors.grid)
         // A base-10 grid can round a 30-point step up to nearly 300 points,
         // leaving a short plot without any ticks. Keep both y axes aligned
         // with a shared step between 24 and 48 logical points.
@@ -2222,11 +2319,15 @@ fn curve(
         })
         .show(ui, |p| {
             if points.len() == 1 {
-                p.points(egui_plot::Points::new(axis, points).radius(5.).color(MINT));
+                p.points(
+                    egui_plot::Points::new(axis, points)
+                        .radius(5.)
+                        .color(colors.mint),
+                );
             } else {
                 p.line(
                     Line::new(axis, points)
-                        .color(MINT)
+                        .color(colors.mint)
                         .width(2.4)
                         .fill(0.)
                         .fill_alpha(0.09),
@@ -2236,22 +2337,22 @@ fn curve(
                 p.points(
                     egui_plot::Points::new("Temperature °C", temperatures)
                         .radius(4.)
-                        .color(AMBER),
+                        .color(colors.amber),
                 );
             } else if !temperatures.is_empty() {
-                p.line(Line::new("Temperature °C", temperatures).color(AMBER));
+                p.line(Line::new("Temperature °C", temperatures).color(colors.amber));
             }
             for phase in phases {
                 if phase.sample_start > 0
                     && let Some(x) = x_values.get(phase.sample_start)
                 {
-                    p.vline(VLine::new(&phase.label, *x).color(MUTED));
+                    p.vline(VLine::new(&phase.label, *x).color(colors.muted));
                 }
             }
             if let Some(index) = drop
                 && let Some(x) = x_values.get(index)
             {
-                p.vline(VLine::new("Sustained drop", *x).color(AMBER));
+                p.vline(VLine::new("Sustained drop", *x).color(colors.amber));
             }
         });
     if let (Some(text), Some(pointer)) = (hover_text.take(), plot.response.hover_pos()) {
@@ -2288,6 +2389,7 @@ fn paint_curve_hint(ui: &egui::Ui, frame: egui::Rect, pointer: egui::Pos2, text:
     painter.galley(rect.min + padding, label, color);
 }
 fn logo(ui: &mut egui::Ui) {
+    let colors = palette(ui);
     let (rect, _) = ui.allocate_exact_size(egui::vec2(42., 36.), egui::Sense::hover());
     let origin = rect.min;
     let points: Vec<_> = [
@@ -2303,16 +2405,16 @@ fn logo(ui: &mut egui::Ui) {
     .collect();
     ui.painter().add(egui::Shape::convex_polygon(
         points,
-        ACCENT,
+        colors.accent,
         egui::Stroke::NONE,
     ));
     ui.painter().line_segment(
         [origin + egui::vec2(0., 30.), origin + egui::vec2(9., 21.)],
-        egui::Stroke::new(2., MINT),
+        egui::Stroke::new(2., colors.mint),
     );
     ui.painter().line_segment(
         [origin + egui::vec2(28., 28.), origin + egui::vec2(41., 15.)],
-        egui::Stroke::new(2., MINT),
+        egui::Stroke::new(2., colors.mint),
     );
 }
 

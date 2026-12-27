@@ -308,6 +308,7 @@ fn groups(r: &BenchmarkResult) -> Vec<Group> {
 }
 
 pub(super) fn breakdown(ui: &mut egui::Ui, r: &BenchmarkResult) {
+    let colors = palette(ui);
     ui.heading("Measurement breakdown");
     let cols = if ui.available_width() >= 720. { 2 } else { 1 };
     let groups = groups(r);
@@ -315,23 +316,31 @@ pub(super) fn breakdown(ui: &mut egui::Ui, r: &BenchmarkResult) {
         ui.columns(cols, |columns| {
             for (col, group) in columns.iter_mut().zip(pair) {
                 surface(col, |ui| {
-                    ui.label(RichText::new(group.title).strong().color(ACCENT));
+                    ui.label(RichText::new(group.title).strong().color(colors.accent));
                     ui.separator();
                     ui.spacing_mut().item_spacing.y = 6.;
                     for (label, value) in &group.rows {
                         if ui.available_width() < 300.
                             || label.chars().count() + value.chars().count() > 44
                         {
-                            ui.colored_label(MUTED, label);
-                            ui.label(RichText::new(value).monospace().size(17.).color(MINT));
+                            ui.colored_label(colors.muted, label);
+                            ui.label(
+                                RichText::new(value)
+                                    .monospace()
+                                    .size(17.)
+                                    .color(colors.mint),
+                            );
                         } else {
                             ui.horizontal_wrapped(|ui| {
-                                ui.colored_label(MUTED, label);
+                                ui.colored_label(colors.muted, label);
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
                                         ui.label(
-                                            RichText::new(value).monospace().size(17.).color(MINT),
+                                            RichText::new(value)
+                                                .monospace()
+                                                .size(17.)
+                                                .color(colors.mint),
                                         );
                                     },
                                 );
@@ -343,16 +352,17 @@ pub(super) fn breakdown(ui: &mut egui::Ui, r: &BenchmarkResult) {
         });
     }
     ui.colored_label(
-        MUTED,
+        colors.muted,
         "P95 means 95% of readings were at or below that value. The median is the middle reading.",
     );
     if r.test.category() == Category::Storage {
-        ui.colored_label(MUTED,"IOPS and read/write rates use the full elapsed time, including pauses. Reserved writes include preparation.");
+        ui.colored_label(colors.muted,"IOPS and read/write rates use the full elapsed time, including pauses. Reserved writes include preparation.");
     }
     readings(ui, r);
 }
 
 fn readings(ui: &mut egui::Ui, r: &BenchmarkResult) {
+    let colors = palette(ui);
     if r.samples.is_empty() {
         return;
     }
@@ -382,9 +392,9 @@ fn readings(ui: &mut egui::Ui, r: &BenchmarkResult) {
         ui.label(
             RichText::new(format!("Individual readings  ·  {}", r.samples.len()))
                 .strong()
-                .color(ACCENT),
+                .color(colors.accent),
         );
-        ui.colored_label(MUTED,"Each row covers one interval ending at the displayed time. A dash means no reading was available.");
+        ui.colored_label(colors.muted,"Each row covers one interval ending at the displayed time. A dash means no reading was available.");
         egui::ScrollArea::horizontal()
             .id_salt("readings-x")
             .show(ui, |ui| {
@@ -413,10 +423,10 @@ fn readings(ui: &mut egui::Ui, r: &BenchmarkResult) {
                                 };
                                 (
                                     v.unwrap_or_else(|| "—".into()),
-                                    if i == 1 { MINT } else { MUTED },
+                                    if i == 1 { colors.mint } else { colors.muted },
                                 )
                             } else {
-                                (name.to_string(), SKY)
+                                (name.to_string(), colors.sky)
                             };
                             let width = match i {
                                 1 if !storage => 165.,
@@ -451,6 +461,7 @@ fn readings(ui: &mut egui::Ui, r: &BenchmarkResult) {
 }
 
 pub(super) fn highlights(ui: &mut egui::Ui, r: &BenchmarkResult) {
+    let colors = palette(ui);
     use comparison::*;
     let mut values = vec![("Average", number(r.summary.mean), r.unit.as_str())];
     let latency = mean_latency(r);
@@ -512,16 +523,13 @@ pub(super) fn highlights(ui: &mut egui::Ui, r: &BenchmarkResult) {
                 surface(col, |ui| {
                     ui.set_min_height(76.);
                     ui.spacing_mut().item_spacing.y = 4.;
-                    ui.label(RichText::new(*label).size(13.).color(MUTED));
+                    ui.label(RichText::new(*label).size(13.).color(colors.muted));
                     let font = (ui.available_width() / (0.61 * value.chars().count() as f32))
                         .clamp(15., 25.);
-                    ui.label(
-                        RichText::new(value)
-                            .monospace()
-                            .size(font)
-                            .color([MINT, SKY, AMBER, ACCENT][(n * cols + j) % 4]),
-                    );
-                    ui.label(RichText::new(*note).size(12.).color(MUTED));
+                    ui.label(RichText::new(value).monospace().size(font).color(
+                        [colors.mint, colors.sky, colors.amber, colors.accent][(n * cols + j) % 4],
+                    ));
+                    ui.label(RichText::new(*note).size(12.).color(colors.muted));
                 });
             }
         });

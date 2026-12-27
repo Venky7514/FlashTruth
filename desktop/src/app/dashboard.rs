@@ -1,33 +1,31 @@
 use super::*;
 use egui::{Frame, Stroke, vec2};
 
-const BASE: Color32 = Color32::from_rgb(28, 26, 43);
-const PANEL: Color32 = Color32::from_rgb(39, 37, 58);
-const EDGE: Color32 = Color32::from_rgb(64, 60, 86);
-const TEXT: Color32 = Color32::from_rgb(239, 234, 255);
-const TINT: Color32 = Color32::from_rgb(70, 54, 100);
-const CORAL: Color32 = Color32::from_rgb(255, 148, 170);
-
 pub(super) fn theme(style: &mut egui::Style) {
-    style.visuals.panel_fill = BASE;
-    style.visuals.window_fill = PANEL;
-    style.visuals.extreme_bg_color = Color32::from_rgb(21, 20, 34);
-    style.visuals.faint_bg_color = PANEL;
-    style.visuals.override_text_color = Some(TEXT);
-    style.visuals.selection.bg_fill = TINT;
-    style.visuals.selection.stroke = Stroke::new(1.5, ACCENT);
-    style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1., EDGE);
-    style.visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(59, 55, 81);
-    style.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(81, 72, 107);
-    style.visuals.widgets.hovered.bg_stroke = Stroke::new(1., ACCENT);
-    style.visuals.widgets.active.bg_stroke = Stroke::new(1.5, ACCENT);
-    style.visuals.hyperlink_color = SKY;
-    style.visuals.widgets.inactive.bg_fill = EDGE;
-    style.visuals.widgets.active.bg_fill = TINT;
-    style.visuals.widgets.active.weak_bg_fill = TINT;
-    style.visuals.widgets.hovered.bg_fill = TINT;
-    style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.5, MUTED);
-    style.visuals.widgets.active.fg_stroke = Stroke::new(2., ACCENT);
+    let colors = if style.visuals.dark_mode {
+        &DARK
+    } else {
+        &LIGHT
+    };
+    style.visuals.panel_fill = colors.base;
+    style.visuals.window_fill = colors.panel;
+    style.visuals.extreme_bg_color = colors.canvas;
+    style.visuals.faint_bg_color = colors.panel;
+    style.visuals.override_text_color = Some(colors.text);
+    style.visuals.selection.bg_fill = colors.tint;
+    style.visuals.selection.stroke = Stroke::new(1.5, colors.accent);
+    style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1., colors.edge);
+    style.visuals.widgets.inactive.weak_bg_fill = colors.button;
+    style.visuals.widgets.hovered.weak_bg_fill = colors.hover;
+    style.visuals.widgets.hovered.bg_stroke = Stroke::new(1., colors.accent);
+    style.visuals.widgets.active.bg_stroke = Stroke::new(1.5, colors.accent);
+    style.visuals.hyperlink_color = colors.sky;
+    style.visuals.widgets.inactive.bg_fill = colors.edge;
+    style.visuals.widgets.active.bg_fill = colors.tint;
+    style.visuals.widgets.active.weak_bg_fill = colors.tint;
+    style.visuals.widgets.hovered.bg_fill = colors.tint;
+    style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.5, colors.muted);
+    style.visuals.widgets.active.fg_stroke = Stroke::new(2., colors.accent);
     for state in [
         &mut style.visuals.widgets.inactive,
         &mut style.visuals.widgets.hovered,
@@ -50,9 +48,10 @@ pub(super) fn theme(style: &mut egui::Style) {
     }
 }
 pub(super) fn surface(ui: &mut egui::Ui, draw: impl FnOnce(&mut egui::Ui)) {
+    let colors = palette(ui);
     Frame::new()
-        .fill(PANEL)
-        .stroke(Stroke::new(1., EDGE))
+        .fill(colors.panel)
+        .stroke(Stroke::new(1., colors.edge))
         .inner_margin(15)
         .corner_radius(10)
         .show(ui, |ui| {
@@ -60,9 +59,10 @@ pub(super) fn surface(ui: &mut egui::Ui, draw: impl FnOnce(&mut egui::Ui)) {
             draw(ui);
         });
 }
-pub(super) fn primary(label: &str) -> egui::Button<'_> {
-    egui::Button::new(RichText::new(label).strong().color(BASE))
-        .fill(ACCENT)
+pub(super) fn primary<'a>(ui: &egui::Ui, label: &'a str) -> egui::Button<'a> {
+    let colors = palette(ui);
+    egui::Button::new(RichText::new(label).strong().color(colors.base))
+        .fill(colors.accent)
         .corner_radius(7)
         .min_size(vec2(0., 38.))
 }
@@ -79,7 +79,8 @@ fn age(unix_time: u64) -> String {
     }
 }
 fn tag(ui: &mut egui::Ui, label: &str) {
-    ui.label(RichText::new(label).size(12.).color(ACCENT).strong());
+    let colors = palette(ui);
+    ui.label(RichText::new(label).size(12.).color(colors.accent).strong());
 }
 pub(super) fn number(n: f64) -> String {
     if n.abs() >= 1e9 {
@@ -95,6 +96,7 @@ pub(super) fn number(n: f64) -> String {
     }
 }
 fn stats(ui: &mut egui::Ui, readings: [(&str, String); 4]) {
+    let colors = palette(ui);
     let cols = if ui.available_width() >= 650. {
         4
     } else if ui.available_width() >= 310. {
@@ -112,14 +114,12 @@ fn stats(ui: &mut egui::Ui, readings: [(&str, String); 4]) {
         ui.columns(cols, |uis| {
             for (i, (col, (label, value))) in uis.iter_mut().zip(row).enumerate() {
                 surface(col, |ui| {
-                    ui.label(RichText::new(*label).size(13.).color(MUTED));
+                    ui.label(RichText::new(*label).size(13.).color(colors.muted));
                     let size = (ui.available_width() / (longest as f32 * 0.63)).clamp(13., 23.);
-                    ui.label(
-                        RichText::new(value)
-                            .monospace()
-                            .size(size)
-                            .color([MINT, SKY, ACCENT, AMBER][row_index * cols + i]),
-                    );
+                    ui.label(RichText::new(value).monospace().size(size).color(
+                        [colors.mint, colors.sky, colors.accent, colors.amber]
+                            [row_index * cols + i],
+                    ));
                 });
             }
         });
@@ -127,6 +127,7 @@ fn stats(ui: &mut egui::Ui, readings: [(&str, String); 4]) {
 }
 // A small dusk skyline in the unused part of the navigation rail.
 fn dusk(ui: &mut egui::Ui) {
+    let colors = palette(ui);
     if ui.available_height() < 120. {
         return;
     }
@@ -141,7 +142,7 @@ fn dusk(ui: &mut egui::Ui) {
         (0.91, 0.22),
         (0.85, 0.48),
     ] {
-        p.circle_filled(at(x, y), 1.3, TEXT);
+        p.circle_filled(at(x, y), 1.3, colors.text);
     }
     for (r, a) in [(27., 12), (22., 22), (18., 36)] {
         p.circle_filled(
@@ -150,7 +151,7 @@ fn dusk(ui: &mut egui::Ui) {
             Color32::from_rgba_unmultiplied(255, 174, 180, a),
         );
     }
-    p.circle_filled(at(0.7, 0.35), 15., AMBER);
+    p.circle_filled(at(0.7, 0.35), 15., colors.amber);
     for (color, heights) in [
         (
             Color32::from_rgb(139, 111, 182),
@@ -181,11 +182,16 @@ fn dusk(ui: &mut egui::Ui) {
 }
 
 fn nav(ui: &mut egui::Ui, current: &mut Page, page: Page, name: &str) {
+    let colors = palette(ui);
     let selected = *current == page;
     let response = ui.add_sized(
         [ui.available_width(), 42.],
         egui::Button::new("")
-            .fill(if selected { TINT } else { Color32::TRANSPARENT })
+            .fill(if selected {
+                colors.tint
+            } else {
+                Color32::TRANSPARENT
+            })
             .corner_radius(7),
     );
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, name));
@@ -195,17 +201,22 @@ fn nav(ui: &mut egui::Ui, current: &mut Page, page: Page, name: &str) {
     let rect = response.rect;
     let p = ui.painter();
     if response.hovered() && !selected {
-        p.rect_filled(rect, 7, PANEL);
+        p.rect_filled(rect, 7, colors.panel);
     }
     if response.has_focus() {
-        p.rect_stroke(rect, 7, Stroke::new(1., ACCENT), egui::StrokeKind::Inside);
+        p.rect_stroke(
+            rect,
+            7,
+            Stroke::new(1., colors.accent),
+            egui::StrokeKind::Inside,
+        );
     }
     let color = if selected {
-        ACCENT
+        colors.accent
     } else if response.hovered() {
-        TEXT
+        colors.text
     } else {
-        MUTED
+        colors.muted
     };
     let origin = rect.left_center() + vec2(22., 0.);
     let stroke = Stroke::new(1.65, color);
@@ -269,11 +280,12 @@ fn nav(ui: &mut egui::Ui, current: &mut Page, page: Page, name: &str) {
 }
 impl App {
     pub(super) fn shell(&mut self, ui: &mut egui::Ui) {
+        let colors = palette(ui);
         let narrow = ui.available_width() < 760. || ui.available_height() < 490.;
         let margin = if narrow { 12 } else { 22 };
         if self.busy() {
             egui::CentralPanel::default()
-                .frame(Frame::new().fill(BASE).inner_margin(margin))
+                .frame(Frame::new().fill(colors.base).inner_margin(margin))
                 .show(ui, |ui| {
                     egui::ScrollArea::vertical()
                         .id_salt(("monitor", self.run_id))
@@ -292,11 +304,7 @@ impl App {
             egui::Panel::left("navigation")
                 .exact_size(182.)
                 .resizable(false)
-                .frame(
-                    Frame::new()
-                        .fill(Color32::from_rgb(21, 20, 34))
-                        .inner_margin(12),
-                )
+                .frame(Frame::new().fill(colors.canvas).inner_margin(12))
                 .show(ui, |ui| {
                     ui.add_space(8.);
                     ui.horizontal(|ui| {
@@ -310,7 +318,7 @@ impl App {
                     ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
                         ui.label(
                             RichText::new(format!("v{PRODUCT_VERSION}"))
-                                .color(MUTED)
+                                .color(colors.muted)
                                 .size(13.),
                         );
                         nav(ui, &mut self.page, Page::Settings, "Settings");
@@ -319,7 +327,7 @@ impl App {
                 });
         }
         egui::CentralPanel::default()
-            .frame(Frame::new().fill(BASE).inner_margin(margin))
+            .frame(Frame::new().fill(colors.base).inner_margin(margin))
             .show(ui, |ui| {
                 if narrow && (ui.available_width() < 460. || ui.available_height() < 320.) {
                     let active = pages
@@ -366,8 +374,9 @@ impl App {
             });
     }
     pub(super) fn notices(&mut self, ui: &mut egui::Ui) {
+        let colors = palette(ui);
         if !self.cache_error.is_empty() {
-            ui.colored_label(AMBER, &self.cache_error);
+            ui.colored_label(colors.amber, &self.cache_error);
         }
         if !self.status.is_empty() {
             ui.horizontal_wrapped(|ui| {
@@ -376,9 +385,9 @@ impl App {
                 }
                 ui.colored_label(
                     if self.status.starts_with("Completed") {
-                        ACCENT
+                        colors.accent
                     } else {
-                        AMBER
+                        colors.amber
                     },
                     &self.status,
                 );
@@ -386,6 +395,7 @@ impl App {
         }
     }
     pub(super) fn overview(&mut self, ui: &mut egui::Ui) {
+        let colors = palette(ui);
         Self::title(ui, "Overview", "System hardware and benchmark profiles");
         if let Some(last) = &self.last_run
             && let Some(r) = last.results.last()
@@ -398,9 +408,9 @@ impl App {
                     ui.label(
                         RichText::new(guide::quantity(r.summary.mean, &r.unit))
                             .monospace()
-                            .color(ACCENT),
+                            .color(colors.accent),
                     );
-                    ui.colored_label(MUTED, age(last.unix_time));
+                    ui.colored_label(colors.muted, age(last.unix_time));
                     view = ui.button("View results").clicked();
                 });
             });
@@ -419,7 +429,7 @@ impl App {
                 if ui
                     .add_enabled(
                         !self.discovering && !self.io_busy && !self.selected.is_empty(),
-                        primary("Run selected tests"),
+                        primary(ui, "Run selected tests"),
                     )
                     .clicked()
                 {
@@ -441,7 +451,7 @@ impl App {
                     "Storage tests create temporary files. Review the write limit before starting.",
                 )
                 .small()
-                .color(MUTED),
+                .color(colors.muted),
             );
         });
         egui::CollapsingHeader::new("First time here?  ·  Quick start").show(ui, |ui| {
@@ -507,15 +517,15 @@ impl App {
                     surface(col, |ui| {
                         ui.set_min_height(80.);
                         let color = match *title {
-                            "Processor" => ACCENT,
-                            "Graphics" => CORAL,
-                            "Memory" => SKY,
-                            _ => MINT,
+                            "Processor" => colors.accent,
+                            "Graphics" => colors.coral,
+                            "Memory" => colors.sky,
+                            _ => colors.mint,
                         };
                         ui.label(RichText::new(*title).color(color).monospace().strong());
                         ui.label(RichText::new(value).size(17.).strong());
                         if !detail.is_empty() {
-                            ui.colored_label(MUTED, detail);
+                            ui.colored_label(colors.muted, detail);
                         }
                     });
                 }
@@ -526,9 +536,9 @@ impl App {
                 let count = diagnostics::health(h).len();
                 ui.strong("System health");
                 if count == 0 {
-                    ui.colored_label(ACCENT, "No warnings in available readings");
+                    ui.colored_label(colors.accent, "No warnings in available readings");
                 } else {
-                    ui.colored_label(AMBER, count_label(count, "observation"));
+                    ui.colored_label(colors.amber, count_label(count, "observation"));
                 }
                 if ui.button("View health").clicked() {
                     self.page = Page::Health;
@@ -545,7 +555,7 @@ impl App {
                 .filter_map(|s| s.celsius.map(|c| format!("{}  {c:.0} °C", s.label)))
                 .collect::<Vec<_>>();
             if readings.is_empty() {
-                ui.colored_label(MUTED, "Temperatures unavailable");
+                ui.colored_label(colors.muted, "Temperatures unavailable");
             } else {
                 ui.collapsing(format!("Temperature readings ({})", readings.len()), |ui| {
                     for s in readings {
@@ -571,6 +581,7 @@ impl App {
         }
     }
     fn monitor(&mut self, ui: &mut egui::Ui) {
+        let colors = palette(ui);
         ui.set_min_width(ui.available_width());
         let stopping = self.active.iter().any(|w| w.cancelling.is_some());
         ui.horizontal(|ui| {
@@ -583,8 +594,8 @@ impl App {
                 if ui
                     .add_enabled(
                         !stopping,
-                        egui::Button::new(RichText::new("Stop   Esc").color(CORAL).strong())
-                            .fill(Color32::from_rgb(81, 40, 62))
+                        egui::Button::new(RichText::new("Stop   Esc").color(colors.coral).strong())
+                            .fill(colors.danger)
                             .min_size(vec2(108., 36.)),
                     )
                     .clicked()
@@ -642,13 +653,13 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(test.name()).strong().size(25.));
             ui.colored_label(
-                MUTED,
+                colors.muted,
                 phases.last().map_or("Preparing…", |p| p.label.as_str()),
             );
         });
         ui.add(
             egui::ProgressBar::new(progress)
-                .fill(ACCENT)
+                .fill(colors.accent)
                 .desired_height(5.),
         );
         let peak = last.and_then(|s| s.temperature_c).or_else(|| {
@@ -762,7 +773,7 @@ impl App {
                             ui.label(
                                 RichText::new(format!("{}  {v:.0} °C", s.label))
                                     .size(12.)
-                                    .color(MUTED),
+                                    .color(colors.muted),
                             );
                         }
                     }

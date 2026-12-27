@@ -151,6 +151,7 @@ impl Table {
         results: &[BenchmarkResult],
         selected: usize,
     ) -> Option<usize> {
+        let colors = palette(ui);
         let mut clicked = None;
         surface(ui, |ui| {
             ui.horizontal(|ui| {
@@ -190,7 +191,8 @@ impl Table {
                         .zip(std::iter::once("Time (s)").chain(options[self.step_view].1))
                     {
                         col.add(
-                            egui::Label::new(RichText::new(name).size(12.).color(SKY)).truncate(),
+                            egui::Label::new(RichText::new(name).size(12.).color(colors.sky))
+                                .truncate(),
                         )
                         .on_hover_text(name);
                     }
@@ -274,10 +276,10 @@ impl Table {
                 egui::Align2::LEFT_CENTER,
                 "Test / unit",
                 egui::FontId::proportional(13.),
-                MUTED,
+                colors.muted,
             );
-            paint(ui, header, 0.73, a, SKY);
-            paint(ui, header, 0.99, b, SKY);
+            paint(ui, header, 0.73, a, colors.sky);
+            paint(ui, header, 0.99, b, colors.sky);
             ui.spacing_mut().item_spacing.y = 4.;
             let height = (ui.available_height() - 45.).max(60.);
             let mut table = egui::ScrollArea::vertical()
@@ -317,9 +319,9 @@ impl Table {
                     );
                     let p = ui.painter_at(name);
                     let color = if i == selected {
-                        ACCENT
+                        colors.accent
                     } else {
-                        Color32::WHITE
+                        colors.text
                     };
                     let label = p.layout(
                         format!("{}  {}", i + 1, r.test.name()),
@@ -337,18 +339,32 @@ impl Table {
                             &r.unit
                         },
                         egui::FontId::monospace(12.),
-                        if incomplete { AMBER } else { MUTED },
+                        if incomplete {
+                            colors.amber
+                        } else {
+                            colors.muted
+                        },
                     );
                     if let Some(reason) = warning {
-                        paint(ui, rect, 0.99, "Excluded", AMBER);
+                        paint(ui, rect, 0.99, "Excluded", colors.amber);
                         response.on_hover_text(format!(
                             "{reason} Select this row to inspect the measurements."
                         ));
                         continue;
                     }
                     let [v, w] = cells(r, self.view);
-                    paint(ui, rect, 0.73, &v, MINT);
-                    paint(ui, rect, 0.99, &w, if self.view == 0 { AMBER } else { SKY });
+                    paint(ui, rect, 0.73, &v, colors.mint);
+                    paint(
+                        ui,
+                        rect,
+                        0.99,
+                        &w,
+                        if self.view == 0 {
+                            colors.amber
+                        } else {
+                            colors.sky
+                        },
+                    );
                     response.on_hover_text(format!(
                         "{} · {} {}\n{}",
                         r.test.name(),
@@ -361,7 +377,7 @@ impl Table {
             ui.label(
                 RichText::new("Select a row to open its graph. A dash means no measurement.")
                     .small()
-                    .color(MUTED),
+                    .color(colors.muted),
             );
         });
         clicked
