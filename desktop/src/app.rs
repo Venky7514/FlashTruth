@@ -2171,6 +2171,7 @@ fn curve(
     } else {
         (ui.available_height() * 0.43).clamp(140., 400.)
     };
+    let hover_text = std::cell::Cell::new(None);
     let mut chart = Plot::new((id, mode, bytes_axis, written_axis, temperature))
         .allow_scroll(false)
         .allow_drag(false)
@@ -2187,7 +2188,7 @@ fn curve(
     if id == "live_curve" {
         chart = chart.legend(Legend::default());
     }
-    chart
+    let plot = chart
         .width(plot_width)
         .height(height)
         .x_axis_label(x_label)
@@ -2198,7 +2199,7 @@ fn curve(
         .grid_spacing(24.0..=64.0)
         .y_grid_spacer(egui_plot::log_grid_spacer(2))
         .custom_y_axes(axes)
-        .label_formatter(move |hover| {
+        .label_formatter(|hover| {
             let egui_plot::HoverPosition::NearDataPoint {
                 plot_name: name,
                 position: point,
@@ -2207,7 +2208,7 @@ fn curve(
             else {
                 return None;
             };
-            Some(if *name == "Temperature °C" {
+            hover_text.set(Some(if *name == "Temperature °C" {
                 format!(
                     "{name}: {:.1} °C at {:.3} {x_label}",
                     point.y / scale,
@@ -2215,7 +2216,9 @@ fn curve(
                 )
             } else {
                 format!("{name}: {:.3} at {:.3} {x_label}", point.y, point.x)
-            })
+            }));
+            // Draw inside the data area after egui_plot has finalized its axes.
+            None
         })
         .show(ui, |p| {
             if points.len() == 1 {
@@ -2251,9 +2254,38 @@ fn curve(
                 p.vline(VLine::new("Sustained drop", *x).color(AMBER));
             }
         });
+    if let (Some(text), Some(pointer)) = (hover_text.take(), plot.response.hover_pos()) {
+        paint_curve_hint(ui, *plot.transform.frame(), pointer, text);
+    }
     if temperature && samples.iter().all(|s| s.temperature_c.is_none()) {
         ui.label("Temperature unavailable");
     }
+}
+fn paint_curve_hint(ui: &egui::Ui, frame: egui::Rect, pointer: egui::Pos2, text: String) {
+    let area = frame.intersect(ui.clip_rect()).shrink(4.);
+    let padding = egui::vec2(6., 4.);
+    if area.width() < 48. || area.height() < 24. {
+        return;
+    }
+    let painter = ui.painter().with_clip_rect(area);
+    let font = egui::TextStyle::Small.resolve(ui.style());
+    let color = ui.visuals().strong_text_color();
+    let label = painter.layout(text, font, color, area.width() - 2. * padding.x);
+    let size = label.size() + 2. * padding;
+    // Prefer the opposite corner so the hovered point stays visible.
+    let x = if pointer.x < area.center().x {
+        area.right() - size.x
+    } else {
+        area.left()
+    };
+    let y = if pointer.y < area.center().y {
+        area.bottom() - size.y
+    } else {
+        area.top()
+    };
+    let rect = egui::Rect::from_min_size(egui::pos2(x, y), size);
+    painter.rect_filled(rect, 5., ui.visuals().extreme_bg_color);
+    painter.galley(rect.min + padding, label, color);
 }
 fn logo(ui: &mut egui::Ui) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(42., 36.), egui::Sense::hover());
@@ -2478,6 +2510,45 @@ mod tests {
             assert_eq!(
                 recovery_notice(&summary, true),
                 format!("Recovered {n} abandoned {directory}. {n} active {lease}.{tail}")
+            );
+        }
+    }
+
+    #[test]
+    fn curve_hint_stays_inside_data_area_at_every_corner() {
+        let ctx = egui::Context::default();
+        let frame = egui::Rect::from_min_size(egui::pos2(44., 32.), egui::vec2(176., 100.));
+        for pointer in [
+            frame.left_top(),
+            frame.right_top(),
+            frame.left_bottom(),
+            frame.right_bottom(),
+        ] {
+            let mut output = ctx.run_ui(Default::default(), |ui| {
+                paint_curve_hint(
+                    ui,
+                    frame,
+                    pointer,
+                    "Temperature °C: 58.0 °C at 0.750 Elapsed seconds".into(),
+                );
+            });
+            output.textures_delta.clear();
+            let hint = output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(t) if t.galley.text().contains("58.0 °C") => {
+                        let rect = egui::Rect::from_min_size(t.pos, t.galley.size());
+                        assert!(frame.contains_rect(shape.clip_rect));
+                        assert!(shape.clip_rect.contains_rect(rect));
+                        Some(rect)
+                    }
+                    _ => None,
+                })
+                .expect("visible hover text");
+            assert_ne!(
+                hint.center().y < frame.center().y,
+                pointer.y < frame.center().y
             );
         }
     }

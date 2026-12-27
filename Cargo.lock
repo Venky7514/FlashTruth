@@ -1121,6 +1121,7 @@ dependencies = [
  "flashtruth-core",
  "flashtruth-engines",
  "libc",
+ "raw-window-handle",
  "rfd",
  "serde",
  "serde_json",

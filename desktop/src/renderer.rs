@@ -87,6 +87,88 @@ pub fn launch() -> eframe::Result<()> {
     std::process::exit(1)
 }
 
+// Work in the same screen coordinates as the native frame. Negative origins
+// are normal for monitors to the left of or above the primary display.
+fn fit_axis(origin: i32, end: i32, start: i32, limit: i32) -> Option<(i32, i32)> {
+    let extent = end.checked_sub(origin)?.min(limit.checked_sub(start)?);
+    (extent > 0).then(|| (origin.clamp(start, limit - extent), extent))
+}
+
+#[cfg(windows)]
+pub fn fit_startup_window(cc: &eframe::CreationContext<'_>) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::{
+        Foundation::RECT,
+        Graphics::Gdi::{
+            GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+        },
+        UI::WindowsAndMessaging::{GetWindowRect, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos},
+    };
+    let Ok(handle) = cc.window_handle() else {
+        return;
+    };
+    let RawWindowHandle::Win32(window) = handle.as_raw() else {
+        return;
+    };
+    let hwnd = window.hwnd.get() as _;
+    let mut outer = RECT::default();
+    let mut monitor = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: eframe owns this live HWND on the UI thread. Both output
+    // structures are writable and the monitor structure declares its size.
+    unsafe {
+        let screen = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        if screen.is_null()
+            || GetMonitorInfoW(screen, &mut monitor) == 0
+            || GetWindowRect(hwnd, &mut outer) == 0
+        {
+            return;
+        }
+    }
+    // The outer rectangle already includes DPI-scaled borders and title bar.
+    // rcWork excludes the taskbar. Do this once, before the first visible frame.
+    let work = monitor.rcWork;
+    let Some((x, width)) = fit_axis(outer.left, outer.right, work.left, work.right) else {
+        return;
+    };
+    let Some((y, height)) = fit_axis(outer.top, outer.bottom, work.top, work.bottom) else {
+        return;
+    };
+    if (x, y, x + width, y + height) != (outer.left, outer.top, outer.right, outer.bottom) {
+        // SAFETY: same borrowed window. SWP_NOZORDER ignores the insert-after handle.
+        if unsafe {
+            SetWindowPos(
+                hwnd,
+                std::ptr::null_mut(),
+                x,
+                y,
+                width,
+                height,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            )
+        } == 0
+        {
+            tracing::warn!("Windows could not fit the startup window to the monitor");
+        }
+    }
+}
+
+#[test]
+fn fit_outer_frame_to_work_area() {
+    // Reported 125% MSVC and GNU cascaded launches, with a bottom taskbar.
+    for top in [136, 200] {
+        assert_eq!(fit_axis(top, top + 1047, 0, 1032), Some((0, 1032)));
+        assert_eq!(fit_axis(top, top + 1047, 0, 1080), Some((33, 1047)));
+    }
+    assert_eq!(fit_axis(80, 1260, 0, 1920), Some((80, 1180)));
+    assert_eq!(fit_axis(-1930, -530, -1872, 0), Some((-1872, 1400)));
+    assert_eq!(fit_axis(-900, 700, -1280, 0), Some((-1280, 1280)));
+    assert_eq!(fit_axis(0, 680, 48, 768), Some((48, 680)));
+    assert_eq!(fit_axis(0, 680, 0, 0), None);
+}
+
 #[cfg(windows)]
 pub fn options(backend: &str) -> eframe::NativeOptions {
     use eframe::wgpu;
