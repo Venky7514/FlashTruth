@@ -32,41 +32,41 @@ struct Palette {
     danger: Color32,
 }
 const DARK: Palette = Palette {
-    base: Color32::from_rgb(28, 26, 43),
-    panel: Color32::from_rgb(39, 37, 58),
-    edge: Color32::from_rgb(64, 60, 86),
-    text: Color32::from_rgb(239, 234, 255),
-    tint: Color32::from_rgb(70, 54, 100),
+    base: Color32::from_rgb(35, 40, 54),
+    panel: Color32::from_rgb(37, 42, 56),
+    edge: Color32::from_rgb(61, 69, 89),
+    text: Color32::from_rgb(233, 239, 250),
+    tint: Color32::from_rgb(46, 53, 80),
     coral: Color32::from_rgb(255, 148, 170),
     mint: Color32::from_rgb(148, 226, 202),
     sky: Color32::from_rgb(145, 197, 255),
-    accent: Color32::from_rgb(203, 166, 247),
-    muted: Color32::from_rgb(186, 181, 210),
+    accent: Color32::from_rgb(169, 183, 255),
+    muted: Color32::from_rgb(175, 188, 212),
     amber: Color32::from_rgb(255, 190, 150),
-    canvas: Color32::from_rgb(21, 20, 34),
-    button: Color32::from_rgb(59, 55, 81),
-    hover: Color32::from_rgb(81, 72, 107),
+    canvas: Color32::from_rgb(30, 35, 48),
+    button: Color32::from_rgb(49, 56, 73),
+    hover: Color32::from_rgb(60, 69, 91),
     warning: Color32::from_rgb(62, 46, 55),
-    grid: Color32::from_rgb(78, 71, 105),
+    grid: Color32::from_rgb(79, 89, 111),
     danger: Color32::from_rgb(81, 40, 62),
 };
 const LIGHT: Palette = Palette {
-    base: Color32::from_rgb(246, 247, 252),
-    panel: Color32::from_rgb(255, 255, 255),
-    edge: Color32::from_rgb(205, 210, 229),
-    text: Color32::from_rgb(33, 34, 58),
-    tint: Color32::from_rgb(226, 218, 255),
+    base: Color32::from_rgb(233, 238, 246),
+    panel: Color32::from_rgb(236, 241, 248),
+    edge: Color32::from_rgb(201, 211, 226),
+    text: Color32::from_rgb(35, 48, 74),
+    tint: Color32::from_rgb(213, 222, 248),
     coral: Color32::from_rgb(165, 33, 70),
     mint: Color32::from_rgb(0, 105, 87),
     sky: Color32::from_rgb(24, 87, 154),
-    accent: Color32::from_rgb(91, 54, 166),
-    muted: Color32::from_rgb(83, 87, 114),
+    accent: Color32::from_rgb(72, 77, 181),
+    muted: Color32::from_rgb(78, 95, 123),
     amber: Color32::from_rgb(148, 68, 15),
-    canvas: Color32::from_rgb(250, 250, 255),
-    button: Color32::from_rgb(233, 235, 247),
-    hover: Color32::from_rgb(218, 212, 248),
+    canvas: Color32::from_rgb(225, 232, 242),
+    button: Color32::from_rgb(220, 229, 241),
+    hover: Color32::from_rgb(210, 220, 238),
     warning: Color32::from_rgb(255, 241, 223),
-    grid: Color32::from_rgb(167, 171, 194),
+    grid: Color32::from_rgb(160, 174, 196),
     danger: Color32::from_rgb(255, 224, 232),
 };
 
@@ -700,32 +700,29 @@ impl App {
             "Cancellation requested; blocked device calls are terminated after five seconds."
                 .into();
     }
-    fn title(ui: &mut egui::Ui, title: &str, subtitle: &str) {
-        let colors = palette(ui);
-        ui.label(RichText::new(title).size(27.).strong());
-        ui.label(RichText::new(subtitle).color(colors.muted));
-        ui.add_space(4.);
-    }
     fn profile(&mut self, ui: &mut egui::Ui) {
         let colors = palette(ui);
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("Profile").color(colors.muted));
-            for p in [
-                Profile::Quick,
-                Profile::Standard,
-                Profile::Deep,
-                Profile::Custom,
-            ] {
-                if ui
-                    .selectable_value(&mut self.prefs.profile, p, format!("{p:?}"))
-                    .changed()
-                    && p != Profile::Custom
-                {
-                    p.apply(&mut self.prefs.config);
-                    self.selected = p.tests();
-                }
-            }
+            self.profile_options(ui);
         });
+    }
+    fn profile_options(&mut self, ui: &mut egui::Ui) {
+        for p in [
+            Profile::Quick,
+            Profile::Standard,
+            Profile::Deep,
+            Profile::Custom,
+        ] {
+            if ui
+                .selectable_value(&mut self.prefs.profile, p, format!("{p:?}"))
+                .changed()
+                && p != Profile::Custom
+            {
+                p.apply(&mut self.prefs.config);
+                self.selected = p.tests();
+            }
+        }
     }
     fn config(&mut self, ui: &mut egui::Ui) {
         let colors = palette(ui);
@@ -813,29 +810,29 @@ impl App {
     }
     fn benchmarks(&mut self, ui: &mut egui::Ui) {
         let colors = palette(ui);
-        Self::title(
-            ui,
-            "Benchmarks",
-            "Run a single test or select a group to run in sequence.",
-        );
-        ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new("Benchmarks").size(28.).strong());
+        let category_name = |c| match c {
+            Category::Cpu => "CPU",
+            Category::Gpu => "GPU",
+            Category::Storage => "Storage",
+            Category::Memory => "Memory",
+            Category::Workloads => "Real-world",
+        };
+        let selected = category_name(self.category);
+        let categories = |ui: &mut egui::Ui| {
             for c in Category::ALL {
-                ui.selectable_value(
-                    &mut self.category,
-                    c,
-                    match c {
-                        Category::Cpu => "CPU",
-                        Category::Gpu => "GPU",
-                        Category::Storage => "Storage",
-                        Category::Memory => "Memory",
-                        Category::Workloads => "Real-world",
-                    },
-                );
+                ui.selectable_value(&mut self.category, c, category_name(c));
             }
-        });
-        ui.add_space(8.);
-        self.profile(ui);
-        egui::CollapsingHeader::new("Target hardware & advanced configuration").show(ui, |ui| {
+        };
+        if ui.available_width() < 450. {
+            egui::ComboBox::from_label("Category")
+                .selected_text(selected)
+                .show_ui(ui, categories);
+        } else {
+            ui.horizontal_wrapped(categories);
+        }
+        egui::CollapsingHeader::new("Profile, target & advanced settings").show(ui, |ui| {
+            self.profile(ui);
             if matches!(self.category, Category::Storage | Category::Workloads) {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(format!("Target: {}", self.directory.display()));
@@ -924,13 +921,17 @@ impl App {
                     self.combined = false;
                     self.request_run(self.jobs(chosen));
                 }
-                ui.colored_label(
-                    colors.muted,
-                    format!(
-                        "~{seconds} s + setup    ·    {:.0} MiB peak allocation",
-                        peak as f64 / MIB as f64
-                    ),
-                );
+                let time = format!("~{seconds} s + setup");
+                let memory = format!("{:.0} MiB peak allocation", peak as f64 / MIB as f64);
+                if ui.max_rect().width() < 480. {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 3.;
+                        ui.colored_label(colors.muted, time);
+                        ui.colored_label(colors.muted, memory);
+                    });
+                } else {
+                    ui.colored_label(colors.muted, format!("{time}   ·   {memory}"));
+                }
             });
         });
         surface(ui, |ui| {
@@ -980,12 +981,12 @@ impl App {
                         },
                     );
                 }
-                ui.label(RichText::new(test.purpose()).color(colors.muted));
                 egui::CollapsingHeader::new(
-                    RichText::new(format!("How it works  ·  {}", test.unit())).color(colors.sky),
+                    RichText::new("How it works").size(13.).color(colors.muted),
                 )
                 .id_salt(test.name())
                 .show(ui, |ui| {
+                    ui.strong(format!("{}  ·  {}", test.purpose(), test.unit()));
                     ui.label(test.description());
                 });
             }
@@ -1045,11 +1046,7 @@ impl App {
     }
     fn stress(&mut self, ui: &mut egui::Ui) {
         let colors = palette(ui);
-        Self::title(
-            ui,
-            "Stress tests",
-            "Explicit, bounded load. A completed run is evidence for its tested duration only.",
-        );
+        ui.label(RichText::new("Stress tests").size(28.).strong());
         ui.colored_label(
             colors.amber,
             "Stress testing generates heat and consumes power. Save your work first.",
@@ -1075,7 +1072,13 @@ impl App {
                 }
             }
         });
-        ui.checkbox(&mut self.combined,"Combined load (all selected workers concurrently; compare only with the same combined selection)");
+        ui.checkbox(&mut self.combined, "Run selected workloads together");
+        if self.combined {
+            ui.colored_label(
+                colors.muted,
+                "Compare only runs with the same combination of workloads.",
+            );
+        }
         ui.separator();
         ui.strong("Duration & intensity");
         ui.horizontal_wrapped(|ui| {
@@ -1094,9 +1097,13 @@ impl App {
         });
         ui.add(
             egui::Slider::new(&mut self.prefs.config.intensity, 1..=100)
-                .text("Duty-control setting"),
+                .suffix("%")
+                .text("Duty cycle"),
         );
-        ui.label("Duty control inserts idle time proportional to measured busy time. This targets a workload duty ratio, not an exact hardware utilization percentage. Storage retains its separate write budget.");
+        ui.collapsing("How to interpret the load", |ui| {
+            ui.label("Duty cycle sets the share of time spent working. Hardware utilization can differ. Storage has its own write limit.");
+            ui.label("A completed run only demonstrates stability for the tested duration.");
+        });
         egui::CollapsingHeader::new("Resource limits & safeguards").show(ui, |ui| self.config(ui));
         if self.stress_tests.contains(&Test::SustainedWrite) {
             ui.horizontal_wrapped(|ui| {
@@ -1140,11 +1147,7 @@ impl App {
     }
     fn health(&mut self, ui: &mut egui::Ui) {
         let colors = palette(ui);
-        Self::title(
-            ui,
-            "Health & observations",
-            "Read-only inspection. No firmware, power, voltage or fan settings are changed.",
-        );
+        ui.label(RichText::new("Health").size(28.).strong());
         if ui
             .add_enabled(
                 !self.discovering && !self.busy(),
@@ -1162,8 +1165,7 @@ impl App {
         for f in diagnostics::health(h) {
             finding(ui, &f);
         }
-        surface(ui, |ui| {
-            ui.strong("Platform & memory");
+        ui.collapsing("Platform & memory", |ui| {
             row(
                 ui,
                 "Power profile",
@@ -1197,8 +1199,7 @@ impl App {
                 );
             }
         });
-        surface(ui, |ui| {
-            ui.strong("Graphics & PCIe");
+        ui.collapsing("Graphics & PCIe", |ui| {
             if h.pcie_links.is_empty() && h.gpu_memory.is_empty() {
                 ui.colored_label(colors.muted, "No link or GPU memory readings available");
             }
@@ -1248,8 +1249,7 @@ impl App {
                 row(ui, k, v);
             }
         });
-        surface(ui, |ui| {
-            ui.strong("Storage volumes");
+        ui.collapsing("Storage volumes", |ui| {
             for v in &h.volumes {
                 row(
                     ui,
@@ -1265,8 +1265,10 @@ impl App {
             }
         });
         ui.add_space(4.);
-        ui.label("NVMe standardized health and ATA SMART are queried read-only when the controller and OS permit access. ATA raw counters remain vendor-specific. Missing readings do not establish good health.");
-        ui.label("RAM module speed, channel configuration, GPU VRAM capacity, PCIe link limits and throttling flags: unavailable unless reported above. No values are inferred.");
+        ui.collapsing("About these readings", |ui| {
+            ui.label("NVMe standardized health and ATA SMART are queried read-only when the controller and OS permit access. ATA raw counters remain vendor-specific. Missing readings do not establish good health.");
+            ui.label("RAM module speed, channel configuration, GPU VRAM capacity, PCIe link limits and throttling flags: unavailable unless reported above. No values are inferred.");
+        });
         if self.viewing_imported || self.restored {
             return;
         }
@@ -1541,8 +1543,8 @@ impl App {
         let r = &self.report.results[self.result_index];
         measurements::highlights(ui, r);
         ui.strong(r.takeaway());
-        ui.colored_label(colors.muted, r.test.purpose());
         egui::CollapsingHeader::new("How to read this result").show(ui, |ui| {
+            ui.colored_label(colors.muted, r.test.purpose());
             ui.label(r.test.description());
             ui.label("Start and end use the first and last fifth of the readings, rounded down to at least one reading each. Compare runs with matching settings and power mode.");
             ui.label("A brief dip can come from other apps or power limits. A single run cannot establish a hardware fault.");
@@ -1797,11 +1799,8 @@ impl App {
         }
     }
     fn settings(&mut self, ui: &mut egui::Ui) {
-        Self::title(
-            ui,
-            "Settings",
-            "Adjust the interface, benchmark defaults and local storage.",
-        );
+        ui.label(RichText::new("Settings").size(28.).strong());
+        ui.add_space(6.);
         if ui
             .add(egui::Slider::new(&mut self.prefs.scale, 0.75..=2.).text("Interface scale"))
             .changed()
@@ -1819,22 +1818,8 @@ impl App {
             ui.ctx().set_theme(self.prefs.theme());
         }
         ui.separator();
-        ui.strong("Last run");
-        ui.label("Completed measurements from the latest run are saved locally. The next successful run replaces them. Export a report to keep a separate copy.");
-        if ui.button("Clear saved run").clicked() {
-            self.last_run = None;
-            self.run_id += 1;
-            self.persist(None);
-            if self.restored {
-                self.report = Report::new(self.hardware.clone());
-                self.restored = false;
-                self.result_index = 0;
-            }
-            self.status.clear();
-        }
-        ui.separator();
         egui::CollapsingHeader::new("Benchmark defaults").show(ui, |ui| self.config(ui));
-        if ui.button("Save preferences").clicked() {
+        if ui.add(primary(ui, "Save preferences")).clicked() {
             let result = toml::to_string_pretty(&self.prefs);
             let tx = self.tx.clone();
             let ctx = ui.ctx().clone();
@@ -1853,31 +1838,48 @@ impl App {
                 ctx.request_repaint();
             });
         }
-        if ui
-            .add_enabled(
-                !self.busy() && !self.io_busy,
-                egui::Button::new("Recover abandoned test directories"),
-            )
-            .clicked()
-        {
-            self.io_busy = true;
-            let tx = self.tx.clone();
-            let ctx = ui.ctx().clone();
-            std::thread::spawn(move || {
-                let result = crate::worker::journal_path()
-                    .and_then(|p| recovery::OwnedDirectory::recover(&p));
-                let message = match result {
-                    Ok(r) => recovery_notice(&r, true),
-                    Err(e) => e.to_string(),
-                };
-                let _ = tx.send(Message::Status(message));
-                ctx.request_repaint();
-            });
-        }
-        ui.add_space(20.);
-        ui.label("Keyboard: Ctrl+1–6 selects a page; Escape cancels queued and active tests; Tab/Shift+Tab navigates controls. Interface scaling supports high-DPI displays.");
-        ui.label("Offline · No accounts or telemetry");
-        ui.label(format!("FlashTruth {PRODUCT_VERSION} · MIT license"));
+        ui.add_space(8.);
+        ui.collapsing("Local data & recovery", |ui| {
+            ui.label("The next successful run replaces the saved result. Export a report to keep a copy.");
+            if ui.button("Clear saved run").clicked() {
+                self.last_run = None;
+                self.run_id += 1;
+                self.persist(None);
+                if self.restored {
+                    self.report = Report::new(self.hardware.clone());
+                    self.restored = false;
+                    self.result_index = 0;
+                }
+                self.status.clear();
+            }
+
+            if ui
+                .add_enabled(
+                    !self.busy() && !self.io_busy,
+                    egui::Button::new("Recover abandoned test directories"),
+                )
+                .clicked()
+            {
+                self.io_busy = true;
+                let tx = self.tx.clone();
+                let ctx = ui.ctx().clone();
+                std::thread::spawn(move || {
+                    let result = crate::worker::journal_path()
+                        .and_then(|p| recovery::OwnedDirectory::recover(&p));
+                    let message = match result {
+                        Ok(r) => recovery_notice(&r, true),
+                        Err(e) => e.to_string(),
+                    };
+                    let _ = tx.send(Message::Status(message));
+                    ctx.request_repaint();
+                });
+            }
+        });
+        ui.collapsing("Keyboard shortcuts & about", |ui| {
+            ui.label("Keyboard: Ctrl+1–6 selects a page; Escape cancels queued and active tests; Tab/Shift+Tab navigates controls. Interface scaling supports high-DPI displays.");
+            ui.label("Offline · No accounts or telemetry");
+            ui.label(format!("FlashTruth {PRODUCT_VERSION} · MIT license"));
+        });
     }
     fn pick_directory(&mut self, ctx: &egui::Context) {
         self.io_busy = true;

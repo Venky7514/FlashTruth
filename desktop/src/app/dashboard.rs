@@ -25,15 +25,15 @@ pub(super) fn theme(style: &mut egui::Style) {
     style.visuals.widgets.active.weak_bg_fill = colors.tint;
     style.visuals.widgets.hovered.bg_fill = colors.tint;
     style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.5, colors.muted);
-    style.visuals.widgets.active.fg_stroke = Stroke::new(2., colors.accent);
+    style.visuals.widgets.active.fg_stroke = Stroke::new(2., colors.text);
     for state in [
         &mut style.visuals.widgets.inactive,
         &mut style.visuals.widgets.hovered,
         &mut style.visuals.widgets.active,
     ] {
-        state.corner_radius = egui::CornerRadius::same(7);
+        state.corner_radius = egui::CornerRadius::same(11);
     }
-    style.spacing.item_spacing = vec2(10., 10.);
+    style.spacing.item_spacing = vec2(12., 12.);
     style.spacing.interact_size.y = 30.;
     style.spacing.button_padding = vec2(12., 7.);
     for (key, size) in [
@@ -47,23 +47,54 @@ pub(super) fn theme(style: &mut egui::Style) {
         }
     }
 }
+// Paint the upper highlight before the frame so both shadows follow its
+// measured bounds, including wrapped text and expanded details.
 pub(super) fn surface(ui: &mut egui::Ui, draw: impl FnOnce(&mut egui::Ui)) {
     let colors = palette(ui);
-    Frame::new()
+    let dark = ui.visuals().dark_mode;
+    let compact = ui.available_width() < 360.;
+    let radius = if compact { 14 } else { 19 };
+    let light = egui::epaint::Shadow {
+        offset: [-4, -4],
+        blur: 10,
+        spread: 0,
+        color: if dark {
+            Color32::from_white_alpha(19)
+        } else {
+            Color32::from_white_alpha(245)
+        },
+    };
+    let shade = egui::epaint::Shadow {
+        offset: [4, 5],
+        blur: 12,
+        spread: 0,
+        color: if dark {
+            Color32::from_black_alpha(114)
+        } else {
+            Color32::from_rgba_unmultiplied(117, 137, 172, 76)
+        },
+    };
+    let highlight = ui.painter().add(egui::Shape::Noop);
+    let frame = Frame::new()
         .fill(colors.panel)
-        .stroke(Stroke::new(1., colors.edge))
-        .inner_margin(15)
-        .corner_radius(10)
+        .shadow(shade)
+        .inner_margin(if compact { 12 } else { 20 })
+        .outer_margin(4)
+        .corner_radius(radius)
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             draw(ui);
         });
+    ui.painter().set(
+        highlight,
+        light.as_shape(frame.response.rect.shrink(4.), radius),
+    );
 }
 pub(super) fn primary<'a>(ui: &egui::Ui, label: &'a str) -> egui::Button<'a> {
     let colors = palette(ui);
     egui::Button::new(RichText::new(label).strong().color(colors.base))
         .fill(colors.accent)
-        .corner_radius(7)
+        .corner_radius(12)
         .min_size(vec2(0., 38.))
 }
 fn age(unix_time: u64) -> String {
@@ -110,77 +141,22 @@ fn stats(ui: &mut egui::Ui, readings: [(&str, String); 4]) {
         .max()
         .unwrap_or(1)
         .max(1);
-    for (row_index, row) in readings.chunks(cols).enumerate() {
+    for row in readings.chunks(cols) {
         ui.columns(cols, |uis| {
-            for (i, (col, (label, value))) in uis.iter_mut().zip(row).enumerate() {
-                surface(col, |ui| {
-                    ui.label(RichText::new(*label).size(13.).color(colors.muted));
-                    let size = (ui.available_width() / (longest as f32 * 0.63)).clamp(13., 23.);
-                    ui.label(RichText::new(value).monospace().size(size).color(
-                        [colors.mint, colors.sky, colors.accent, colors.amber]
-                            [row_index * cols + i],
-                    ));
-                });
+            for (ui, (label, value)) in uis.iter_mut().zip(row) {
+                ui.spacing_mut().item_spacing.y = 4.;
+                ui.label(RichText::new(*label).size(13.).color(colors.muted));
+                let size = (ui.available_width() / (longest as f32 * 0.63)).clamp(13., 23.);
+                ui.label(
+                    RichText::new(value)
+                        .monospace()
+                        .size(size)
+                        .color(colors.accent),
+                );
             }
         });
     }
 }
-// A small dusk skyline in the unused part of the navigation rail.
-fn dusk(ui: &mut egui::Ui) {
-    let colors = palette(ui);
-    if ui.available_height() < 120. {
-        return;
-    }
-    let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), 98.), egui::Sense::hover());
-    let p = ui.painter_at(area);
-    let at = |x: f32, y: f32| area.min + vec2(x * area.width(), y * area.height());
-    for (x, y) in [
-        (0.1, 0.28),
-        (0.24, 0.12),
-        (0.39, 0.32),
-        (0.53, 0.19),
-        (0.91, 0.22),
-        (0.85, 0.48),
-    ] {
-        p.circle_filled(at(x, y), 1.3, colors.text);
-    }
-    for (r, a) in [(27., 12), (22., 22), (18., 36)] {
-        p.circle_filled(
-            at(0.7, 0.35),
-            r,
-            Color32::from_rgba_unmultiplied(255, 174, 180, a),
-        );
-    }
-    p.circle_filled(at(0.7, 0.35), 15., colors.amber);
-    for (color, heights) in [
-        (
-            Color32::from_rgb(139, 111, 182),
-            [0.66, 0.48, 0.62, 0.36, 0.54, 0.67, 0.46, 0.59, 0.49],
-        ),
-        (
-            Color32::from_rgb(83, 70, 132),
-            [0.57, 0.65, 0.54, 0.66, 0.78, 0.60, 0.72, 0.54, 0.68],
-        ),
-        (
-            Color32::from_rgb(45, 40, 76),
-            [0.70, 0.81, 0.72, 0.8, 0.88, 0.77, 0.72, 0.81, 0.65],
-        ),
-    ] {
-        let mut ridge = egui::Mesh::default();
-        for (i, h) in heights.into_iter().enumerate() {
-            let x = i as f32 / 8.;
-            ridge.colored_vertex(at(x, h), color);
-            ridge.colored_vertex(at(x, 1.), color);
-            if i > 0 {
-                let k = (i * 2) as u32;
-                ridge.add_triangle(k - 2, k - 1, k);
-                ridge.add_triangle(k, k - 1, k + 1);
-            }
-        }
-        p.add(ridge);
-    }
-}
-
 fn nav(ui: &mut egui::Ui, current: &mut Page, page: Page, name: &str) {
     let colors = palette(ui);
     let selected = *current == page;
@@ -192,7 +168,7 @@ fn nav(ui: &mut egui::Ui, current: &mut Page, page: Page, name: &str) {
             } else {
                 Color32::TRANSPARENT
             })
-            .corner_radius(7),
+            .corner_radius(12),
     );
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, name));
     if response.clicked() {
@@ -200,8 +176,21 @@ fn nav(ui: &mut egui::Ui, current: &mut Page, page: Page, name: &str) {
     }
     let rect = response.rect;
     let p = ui.painter();
+    if selected {
+        p.rect_stroke(
+            rect,
+            12,
+            Stroke::new(1., colors.edge),
+            egui::StrokeKind::Inside,
+        );
+        p.rect_filled(
+            egui::Rect::from_center_size(rect.left_center() + vec2(4., 0.), vec2(3., 16.)),
+            2,
+            colors.accent,
+        );
+    }
     if response.hovered() && !selected {
-        p.rect_filled(rect, 7, colors.panel);
+        p.rect_filled(rect, 12, colors.button);
     }
     if response.has_focus() {
         p.rect_stroke(
@@ -282,7 +271,7 @@ impl App {
     pub(super) fn shell(&mut self, ui: &mut egui::Ui) {
         let colors = palette(ui);
         let narrow = ui.available_width() < 760. || ui.available_height() < 490.;
-        let margin = if narrow { 12 } else { 22 };
+        let margin = if narrow { 12 } else { 28 };
         if self.busy() {
             egui::CentralPanel::default()
                 .frame(Frame::new().fill(colors.base).inner_margin(margin))
@@ -302,16 +291,16 @@ impl App {
         ];
         if !narrow {
             egui::Panel::left("navigation")
-                .exact_size(182.)
+                .exact_size(190.)
                 .resizable(false)
-                .frame(Frame::new().fill(colors.canvas).inner_margin(12))
+                .frame(Frame::new().fill(colors.base).inner_margin(14))
                 .show(ui, |ui| {
                     ui.add_space(8.);
                     ui.horizontal(|ui| {
                         logo(ui);
                         ui.label(RichText::new("FlashTruth").size(20.).strong());
                     });
-                    ui.add_space(20.);
+                    ui.add_space(30.);
                     for (page, name) in pages {
                         nav(ui, &mut self.page, page, name);
                     }
@@ -322,36 +311,28 @@ impl App {
                                 .size(13.),
                         );
                         nav(ui, &mut self.page, Page::Settings, "Settings");
-                        dusk(ui);
                     });
                 });
         }
         egui::CentralPanel::default()
             .frame(Frame::new().fill(colors.base).inner_margin(margin))
             .show(ui, |ui| {
-                if narrow && (ui.available_width() < 460. || ui.available_height() < 320.) {
-                    let active = pages
-                        .iter()
-                        .find(|(page, _)| *page == self.page)
-                        .map_or("Settings", |(_, name)| *name);
-                    egui::ComboBox::from_id_salt("compact-navigation")
-                        .selected_text(active)
-                        .width(ui.available_width())
-                        .show_ui(ui, |ui| {
-                            for (page, name) in
-                                pages.into_iter().chain([(Page::Settings, "Settings")])
-                            {
-                                ui.selectable_value(&mut self.page, page, name);
-                            }
+                if narrow {
+                    ui.horizontal(|ui| {
+                        logo(ui);
+                        ui.label(RichText::new("FlashTruth").size(18.).strong());
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.menu_button("Menu", |ui| {
+                                for (page, name) in
+                                    pages.into_iter().chain([(Page::Settings, "Settings")])
+                                {
+                                    if ui.selectable_value(&mut self.page, page, name).clicked() {
+                                        ui.close();
+                                    }
+                                }
+                            });
                         });
-                } else if narrow {
-                    ui.horizontal_wrapped(|ui| {
-                        for (page, name) in pages.into_iter().chain([(Page::Settings, "Settings")])
-                        {
-                            ui.selectable_value(&mut self.page, page, name);
-                        }
                     });
-                    ui.separator();
                 }
                 if self.page == Page::Results && !self.report.results.is_empty() {
                     self.results(ui);
@@ -394,74 +375,103 @@ impl App {
             });
         }
     }
+    fn overview_actions(&mut self, ui: &mut egui::Ui) {
+        if ui
+            .add_enabled(
+                !self.discovering && !self.io_busy && !self.selected.is_empty(),
+                primary(ui, "Run selected tests"),
+            )
+            .clicked()
+        {
+            self.combined = false;
+            self.request_run(self.jobs(self.selected.clone()));
+        }
+        if ui.link("Customize").clicked() {
+            self.page = Page::Benchmarks;
+        }
+    }
     pub(super) fn overview(&mut self, ui: &mut egui::Ui) {
         let colors = palette(ui);
-        Self::title(ui, "Overview", "System hardware and benchmark profiles");
-        if let Some(last) = &self.last_run
-            && let Some(r) = last.results.last()
-        {
-            let mut view = false;
-            surface(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    tag(ui, "LAST COMPLETED");
-                    ui.strong(r.test.name());
-                    ui.label(
-                        RichText::new(guide::quantity(r.summary.mean, &r.unit))
-                            .monospace()
-                            .color(colors.accent),
-                    );
-                    ui.colored_label(colors.muted, age(last.unix_time));
-                    view = ui.button("View results").clicked();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Overview").size(30.).strong());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.menu_button("Quick start", |ui| {
+                    ui.set_max_width(380.);
+                    egui::ScrollArea::vertical()
+                        .max_height(320.)
+                        .show(ui, |ui| {
+                            for paragraph in include_str!("../../../QUICKSTART.txt")
+                                .split("\n\n")
+                                .skip(1)
+                            {
+                                ui.label(
+                                    paragraph.split_whitespace().collect::<Vec<_>>().join(" "),
+                                );
+                            }
+                        });
                 });
             });
-            if view {
-                self.open_latest();
-            }
-        }
+        });
+        ui.add_space(6.);
         surface(ui, |ui| {
-            self.profile(ui);
+            let wide = ui.available_width() >= 500.;
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Benchmark").size(21.).strong());
+                egui::ComboBox::from_id_salt("overview-profile")
+                    .selected_text(format!("{:?}", self.prefs.profile))
+                    .show_ui(ui, |ui| self.profile_options(ui));
+                if wide {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        self.overview_actions(ui);
+                    });
+                }
+            });
             let seconds = self
                 .selected
                 .iter()
                 .map(|t| t.estimated_seconds(&self.prefs.config))
                 .sum::<u64>();
-            ui.horizontal_wrapped(|ui| {
-                if ui
-                    .add_enabled(
-                        !self.discovering && !self.io_busy && !self.selected.is_empty(),
-                        primary(ui, "Run selected tests"),
-                    )
-                    .clicked()
-                {
-                    self.combined = false;
-                    self.request_run(self.jobs(self.selected.clone()));
-                }
-                ui.label(format!(
-                    "{}   ·   ~{} min {} s + setup",
-                    count_label(self.selected.len(), "test"),
-                    seconds / 60,
-                    seconds % 60
-                ));
-                if ui.button("Customize").clicked() {
-                    self.page = Page::Benchmarks;
-                }
-            });
-            ui.label(
-                RichText::new(
-                    "Storage tests create temporary files. Review the write limit before starting.",
-                )
-                .small()
-                .color(colors.muted),
+            let duration = match (seconds / 60, seconds % 60) {
+                (0, s) => format!("{s} s"),
+                (m, 0) => format!("{m} min"),
+                (m, s) => format!("{m} min {s} s"),
+            };
+            ui.colored_label(
+                colors.muted,
+                format!(
+                    "{}  ·  ~{duration} + setup",
+                    count_label(self.selected.len(), "test")
+                ),
             );
-        });
-        egui::CollapsingHeader::new("First time here?  ·  Quick start").show(ui, |ui| {
-            for paragraph in include_str!("../../../QUICKSTART.txt")
-                .split("\n\n")
-                .skip(1)
-            {
-                ui.label(paragraph.split_whitespace().collect::<Vec<_>>().join(" "));
+            if self.selected.iter().any(|t| t.uses_files()) {
+                ui.label(
+                    RichText::new(format!(
+                        "File tests create temporary files. Write limit per test: {} MiB.",
+                        self.prefs.config.write_budget_mib
+                    ))
+                    .size(13.)
+                    .color(colors.muted),
+                );
+            }
+            if !wide {
+                ui.horizontal_wrapped(|ui| self.overview_actions(ui));
             }
         });
+        if let Some(last) = &self.last_run
+            && let Some(r) = last.results.last()
+        {
+            let mut view = false;
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(colors.muted, "Last run");
+                ui.strong(r.test.name());
+                ui.colored_label(colors.accent, guide::quantity(r.summary.mean, &r.unit));
+                ui.colored_label(colors.muted, age(last.unix_time));
+                view = ui.link("View results").clicked();
+            });
+            if view {
+                self.open_latest();
+            }
+        }
         if self.discovering {
             ui.horizontal(|ui| {
                 ui.spinner();
@@ -510,59 +520,60 @@ impl App {
                     .join("  ·  "),
             ),
         ];
-        let cols = if ui.available_width() > 540. { 2 } else { 1 };
-        for row in facts.chunks(cols) {
-            ui.columns(cols, |uis| {
-                for (col, (title, value, detail)) in uis.iter_mut().zip(row) {
-                    surface(col, |ui| {
-                        ui.set_min_height(80.);
-                        let color = match *title {
-                            "Processor" => colors.accent,
-                            "Graphics" => colors.coral,
-                            "Memory" => colors.sky,
-                            _ => colors.mint,
-                        };
-                        ui.label(RichText::new(*title).color(color).monospace().strong());
-                        ui.label(RichText::new(value).size(17.).strong());
-                        if !detail.is_empty() {
-                            ui.colored_label(colors.muted, detail);
-                        }
-                    });
-                }
-            });
-        }
         surface(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Hardware").size(21.).strong());
                 let count = diagnostics::health(h).len();
-                ui.strong("System health");
-                if count == 0 {
-                    ui.colored_label(colors.accent, "No warnings in available readings");
-                } else {
+                if count > 0 {
                     ui.colored_label(colors.amber, count_label(count, "observation"));
                 }
-                if ui.button("View health").clicked() {
+                if ui.link("View health").clicked() {
                     self.page = Page::Health;
                 }
             });
-            ui.label(format!(
-                "{}  ·  {}",
-                h.os.as_deref().unwrap_or("OS unavailable"),
-                h.motherboard.as_deref().unwrap_or("Board unavailable")
-            ));
-            let readings = h
-                .sensors
-                .iter()
-                .filter_map(|s| s.celsius.map(|c| format!("{}  {c:.0} °C", s.label)))
-                .collect::<Vec<_>>();
-            if readings.is_empty() {
-                ui.colored_label(colors.muted, "Temperatures unavailable");
-            } else {
-                ui.collapsing(format!("Temperature readings ({})", readings.len()), |ui| {
-                    for s in readings {
-                        ui.label(s);
-                    }
-                });
+            ui.add_space(4.);
+            for (title, value, _) in &facts {
+                if ui.available_width() < 340. {
+                    ui.colored_label(colors.muted, *title);
+                    ui.strong(value);
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.allocate_ui_with_layout(
+                            vec2(112., 26.),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                ui.set_min_width(112.);
+                                ui.colored_label(colors.muted, *title);
+                            },
+                        );
+                        ui.add(egui::Label::new(RichText::new(value).strong()).truncate());
+                    });
+                }
             }
+            ui.collapsing("Device details", |ui| {
+                for (title, value, detail) in &facts {
+                    ui.strong(*title);
+                    ui.label(value);
+                    if !detail.is_empty() {
+                        ui.colored_label(colors.muted, detail);
+                    }
+                }
+                ui.label(format!(
+                    "{}  ·  {}",
+                    h.os.as_deref().unwrap_or("OS unavailable"),
+                    h.motherboard.as_deref().unwrap_or("Board unavailable")
+                ));
+                let mut available = false;
+                for sensor in &h.sensors {
+                    if let Some(c) = sensor.celsius {
+                        available = true;
+                        ui.label(format!("{}  {c:.0} °C", sensor.label));
+                    }
+                }
+                if !available {
+                    ui.colored_label(colors.muted, "Temperatures unavailable");
+                }
+            });
         });
     }
     pub(super) fn open_latest(&mut self) {

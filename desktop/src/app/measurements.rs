@@ -510,30 +510,32 @@ pub(super) fn highlights(ui: &mut egui::Ui, r: &BenchmarkResult) {
         values.push(("Data processed", size(r.bytes.into()), "Measured total"));
     }
     values.push(("Duration", format!("{:.2} s", r.duration_s), "Elapsed time"));
-    let cols = if ui.available_width() >= 480. {
-        3
-    } else if ui.available_width() >= 300. {
-        2
-    } else {
-        1
-    };
-    for (n, chunk) in values.chunks(cols).enumerate() {
-        ui.columns(cols, |columns| {
-            for (j, (col, (label, value, note))) in columns.iter_mut().zip(chunk).enumerate() {
-                surface(col, |ui| {
-                    ui.set_min_height(76.);
+    surface(ui, |ui| {
+        let cols = if ui.available_width() >= 450. {
+            3
+        } else if ui.available_width() >= 280. {
+            2
+        } else {
+            1
+        };
+        for chunk in values.chunks(cols) {
+            ui.columns(cols, |columns| {
+                for (ui, (label, value, note)) in columns.iter_mut().zip(chunk) {
                     ui.spacing_mut().item_spacing.y = 4.;
                     ui.label(RichText::new(*label).size(13.).color(colors.muted));
                     let font = (ui.available_width() / (0.61 * value.chars().count() as f32))
                         .clamp(15., 25.);
-                    ui.label(RichText::new(value).monospace().size(font).color(
-                        [colors.mint, colors.sky, colors.amber, colors.accent][(n * cols + j) % 4],
-                    ));
+                    ui.label(
+                        RichText::new(value)
+                            .monospace()
+                            .size(font)
+                            .color(colors.accent),
+                    );
                     ui.label(RichText::new(*note).size(12.).color(colors.muted));
-                });
-            }
-        });
-    }
+                }
+            });
+        }
+    });
 }
 
 #[cfg(test)]
