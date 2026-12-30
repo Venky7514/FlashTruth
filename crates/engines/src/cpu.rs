@@ -237,7 +237,7 @@ pub fn run(j: &Job, cancel: &Cancellation, emit: &mut dyn FnMut(Event)) -> Resul
                 let mut decoded = Vec::new();
                 flate2::read::ZlibDecoder::new(output.as_slice()).read_to_end(&mut decoded)?;
                 if decoded != data {
-                    return Err(Error::Validation("compression round-trip mismatch".into()));
+                    return Err(Error::Validation("compression round trip mismatch".into()));
                 }
             }
             Ok((amount / elapsed, bytes, 1, elapsed))

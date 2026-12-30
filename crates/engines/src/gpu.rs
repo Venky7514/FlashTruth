@@ -174,11 +174,11 @@ pub fn run(j: &Job, cancel: &Cancellation, emit: &mut dyn FnMut(Event)) -> Resul
         if timestamps {
             "GPU pass timestamps"
         } else {
-            "host submission-to-completion timing"
+            "host submission to completion timing"
         }
     );
     if info.device_type == wgpu::DeviceType::Cpu {
-        r.limitations.push("SOFTWARE RENDERING ADAPTER: these results measure a CPU-based graphics implementation.".into());
+        r.limitations.push("SOFTWARE RENDERING ADAPTER: these results measure a CPU based graphics implementation.".into());
     }
     r.limitations.push("One GPU batch in flight. Host fallback timing includes command submission and synchronization. Timestamp timing covers only the GPU pass, excluding uploads, readback and host overhead.".into());
     Ok(r)
@@ -381,7 +381,7 @@ fn graphics(
         wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
     );
     let final_image = texture(
-        "Tone-mapped scene",
+        "Tone mapped scene",
         wgpu::TextureFormat::Rgba8Unorm,
         wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
     );
@@ -643,7 +643,7 @@ fn graphics(
         "FPS",
         false,
     )?;
-    r.limitations.push(format!("Truth lattice v2: 256 instanced spheres (262,144 triangles), four moving lights, GGX material shading, sampled procedural texture, complete analytic sphere shadows using conservative grid candidates, 2,048 billboard particles, HDR bloom/tone-mapping pass. Every sphere intersecting the light ray slab is a potential occluder; emissive billboard particles do not cast shadows. Fixed render targets and validation buffer reserve approximately {} MiB; driver overhead is additional.",width as u64*height as u64*20/MIB));
+    r.limitations.push(format!("Truth lattice v2: 256 instanced spheres (262,144 triangles), four moving lights, GGX material shading, sampled procedural texture, complete analytic sphere shadows using conservative grid candidates, 2,048 billboard particles, HDR bloom/tone mapping pass. Every sphere intersecting the light ray slab is a potential occluder; emissive billboard particles do not cast shadows. Fixed render targets and validation buffer reserve approximately {} MiB; driver overhead is additional.",width as u64*height as u64*20/MIB));
     Ok(r)
 }
 
@@ -700,7 +700,7 @@ fn transfers(
         "GB/s",
         false,
     )?;
-    r.limitations.push(format!("Transfer buffer {} MiB. Host monotonic timing includes staging and synchronization; download includes mapping and copying to an owned CPU buffer. Unified-memory adapters do not imply PCIe transfer bandwidth.",size/MIB));
+    r.limitations.push(format!("Transfer buffer {} MiB. Host monotonic timing includes staging and synchronization; download includes mapping and copying to an owned CPU buffer. Unified memory adapters do not imply PCIe transfer bandwidth.",size/MIB));
     Ok(r)
 }
 
@@ -754,7 +754,7 @@ fn integrity(
         mapped_at_creation: false,
     });
     let shader = d.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("Address-dependent integrity"),
+        label: Some("Address dependent integrity"),
         source: wgpu::ShaderSource::Wgsl(include_str!("../../../shaders/integrity.wgsl").into()),
     });
     let pipeline = d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -847,9 +847,9 @@ fn integrity(
         requested.to_string(),
     );
     r.metadata.insert(
-        "Completed pattern passes (including warm-up)".into(),
+        "Completed pattern passes (including warm up)".into(),
         pass.to_string(),
     );
-    r.limitations.push("Tests all bytes of the requested live GPU buffers using address-dependent patterns and complements. Driver residency, reserved memory and physical VRAM outside these allocations cannot be verified. Timing includes readback and CPU validation; not a VRAM bandwidth score. Unknown device budget limits allocations to 256 MiB.".into());
+    r.limitations.push("Tests all bytes of the requested live GPU buffers using address dependent patterns and complements. Driver residency, reserved memory and physical VRAM outside these allocations cannot be verified. Timing includes readback and CPU validation; not a VRAM bandwidth score. Unknown device budget limits allocations to 256 MiB.".into());
     Ok(r)
 }

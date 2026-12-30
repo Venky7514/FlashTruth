@@ -228,7 +228,7 @@ pub(super) fn run(
         f.read_exact(check.bytes_mut())?;
         if check.bytes() != expected {
             return Err(Error::Validation(
-                "asynchronous post-run integrity mismatch".into(),
+                "asynchronous post run integrity mismatch".into(),
             ));
         }
     }

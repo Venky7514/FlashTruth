@@ -135,7 +135,7 @@ def check_resources(pe, installer):
     group = resource(resources[14][0])
     reserved, kind, count = struct.unpack_from("<HHH", group)
     if (reserved, kind) != (0, 1) or count < 2 or len(group) != 6 + 14 * count:
-        raise ValueError("Invalid multi-resolution icon group")
+        raise ValueError("Invalid icon group for multiple resolutions")
     icons = {entry.id: entry for entry in resources[3]}
     for i in range(count):
         size, icon_id = struct.unpack_from("<IH", group, 6 + i * 14 + 8)
@@ -152,7 +152,7 @@ def check_resources(pe, installer):
               for table in getattr(info, "StringTable", [])]
     required = {b"ProductName": b"FlashTruth", b"ProductVersion": PRODUCT.encode(),
                 b"FileVersion": f"{VERSION}.{BETA}".encode(),
-                b"FileDescription": b"FlashTruth per-user installer" if installer
+                b"FileDescription": b"FlashTruth installer for the current user" if installer
                 else b"FlashTruth hardware benchmark suite"}
     if not tables or any(table.get(k) != v for table in tables for k, v in required.items()):
         raise ValueError("Incorrect Windows product identity")
@@ -237,6 +237,6 @@ if __name__ == "__main__":
     except ValueError as error:
         parser.error(str(error))
     if not options.certificate:
-        print("Unsigned beta build. No code-signing certificate supplied.", flush=True)
+        print("Unsigned beta build. No code signing certificate supplied.", flush=True)
     binary = existing_binary() if options.no_build else build()
     package(binary, ROOT / "dist", options.certificate, options.timestamp_url)

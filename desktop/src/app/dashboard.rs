@@ -685,7 +685,7 @@ impl App {
         stats(
             ui,
             [
-                (&current, last.map_or("—".into(), |s| number(s.value))),
+                (&current, last.map_or("N/A".into(), |s| number(s.value))),
                 ("Elapsed", format!("{elapsed:.1} s")),
                 ("Est. remaining", format!("{remaining:.1} s")),
                 (

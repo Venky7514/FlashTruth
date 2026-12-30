@@ -65,7 +65,7 @@ fn ata_log(path: &Path, feature: u8) -> std::io::Result<[u8; 512]> {
     // SG_IO, ATA PASS THROUGH (16), PIO data-in. Only SMART READ DATA (D0)
     // and READ THRESHOLDS (D1) are accepted; buffers remain live synchronously.
     if !matches!(feature, 0xd0 | 0xd1) {
-        return Err(std::io::Error::other("non-read SMART operation rejected"));
+        return Err(std::io::Error::other("only SMART reads are allowed"));
     }
     if unsafe { libc::ioctl(file.as_raw_fd(), 0x2285, &mut request) } < 0 {
         return Err(std::io::Error::last_os_error());
@@ -109,7 +109,7 @@ pub fn enrich(h: &mut Hardware) {
     } else {
         h.health.push((
             "SMBIOS memory modules".into(),
-            "Unavailable: firmware-table access is restricted; no elevation requested".into(),
+            "Unavailable: firmware table access is restricted; no elevation requested".into(),
         ));
     }
     if let Ok(devices) = std::fs::read_dir("/sys/bus/pci/devices") {
@@ -149,7 +149,7 @@ pub fn enrich(h: &mut Hardware) {
                     total = Some(reading.total);
                     used = Some(reading.total.saturating_sub(reading.free));
                     if let Some(flags) = reading.clock_events {
-                        h.health.push(("NVIDIA clock-event reasons (NVML mask; includes idle/power/thermal causes)".into(), format!("0x{flags:x}")));
+                        h.health.push(("NVIDIA clock event reasons (NVML mask; includes idle/power/thermal causes)".into(), format!("0x{flags:x}")));
                     }
                 }
                 h.gpu_memory.push(GpuMemory {
@@ -171,7 +171,7 @@ pub fn enrich(h: &mut Hardware) {
                 continue;
             }
             let path = Path::new("/dev").join(name.as_ref());
-            match ata_log(&path,0xd0){Ok(data)=>{let thresholds=ata_log(&path,0xd1).ok();if let Some(attrs)=super::smart::parse(&data,thresholds.as_ref().map(|b|b.as_slice())){h.health.extend(super::smart::fields(&attrs));}else{h.health.push(("ATA SMART".into(),"Unavailable: invalid checksum or unsupported response".into()));}},Err(e)=>h.health.push(("ATA SMART".into(),format!("Unavailable ({:?}); controller support or access permissions may restrict read-only health queries",e.kind()))),}
+            match ata_log(&path,0xd0){Ok(data)=>{let thresholds=ata_log(&path,0xd1).ok();if let Some(attrs)=super::smart::parse(&data,thresholds.as_ref().map(|b|b.as_slice())){h.health.extend(super::smart::fields(&attrs));}else{h.health.push(("ATA SMART".into(),"Unavailable: invalid checksum or unsupported response".into()));}},Err(e)=>h.health.push(("ATA SMART".into(),format!("Unavailable ({:?}); controller support or access permissions may restrict read only health queries",e.kind()))),}
         }
     }
     if let Ok(supplies) = std::fs::read_dir("/sys/class/power_supply") {

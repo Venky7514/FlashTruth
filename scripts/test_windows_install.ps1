@@ -1,7 +1,7 @@
 # Only run on a disposable Windows runner. Never replace an existing installation.
 $ErrorActionPreference = "Stop"
 if ($env:GITHUB_ACTIONS -ne "true" -or $env:FT_RUNNER_ENVIRONMENT -ne "github-hosted" -or !$IsWindows) {
-    throw "Requires a disposable GitHub-hosted Windows runner"
+    throw "Requires a disposable Windows runner hosted by GitHub"
 }
 Set-Location (Join-Path $PSScriptRoot "..")
 $install = Join-Path $env:LOCALAPPDATA "Programs\FlashTruth"
@@ -17,7 +17,7 @@ if ($version -notmatch '^\d+\.\d+\.\d+-beta\.\d+$' -or !$version.EndsWith("-beta
 $setup = Get-Item "dist/FlashTruth-$version-Setup.exe"
 if ($setup.VersionInfo.ProductVersion -ne $version) { throw "Wrong installer metadata" }
 $manifest = @(Get-Content dist/SHA256SUMS.txt)
-if ($manifest.Count -ne 2) { throw "Expected two SHA-256 digests" }
+if ($manifest.Count -ne 2) { throw "Expected two SHA256 digests" }
 foreach ($file in @($app, $setup)) {
     $digest = (Get-FileHash $file.FullName -Algorithm SHA256).Hash
     if ("$digest  $($file.Name)" -notin $manifest) { throw "Checksum mismatch" }

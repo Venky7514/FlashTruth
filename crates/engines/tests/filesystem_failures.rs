@@ -51,7 +51,7 @@ fn unwritable_directory_fails_without_changing_user_files() {
     } else {
         assert!(
             unsafe { libc::geteuid() } == 0,
-            "non-root process unexpectedly bypassed directory permissions"
+            "unprivileged process unexpectedly bypassed directory permissions"
         );
     }
     assert_eq!(std::fs::read(file).unwrap(), b"keep");

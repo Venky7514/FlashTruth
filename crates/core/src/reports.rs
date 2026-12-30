@@ -104,7 +104,7 @@ fn validate_samples(samples: &[Sample]) -> Result<()> {
             || s.latency_us.is_some_and(|v| !v.is_finite() || v < 0.)
             || s.temperature_c.is_some_and(|v| !v.is_finite())
     }) {
-        return Err(Error::Invalid("non-finite or negative measurements".into()));
+        return Err(Error::Invalid("nonfinite or negative measurements".into()));
     }
     Ok(())
 }

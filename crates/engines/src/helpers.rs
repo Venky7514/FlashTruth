@@ -182,7 +182,7 @@ pub fn run(j: &Job, cancel: &Cancellation, emit: &mut dyn FnMut(Event)) -> Resul
                 )?;
                 if decoded != pixels {
                     return Err(Error::Validation(
-                        "FFV1 lossless round-trip mismatch".into(),
+                        "FFV1 lossless round trip mismatch".into(),
                     ));
                 }
                 (8., pixels.len() as u64, elapsed)
@@ -225,7 +225,7 @@ pub fn run(j: &Job, cancel: &Cancellation, emit: &mut dyn FnMut(Event)) -> Resul
         if video { "frames/s" } else { "builds/s" },
         false,
     )?;
-    r.implementation=if video{"FFV1 lossless encode; eight deterministic 320×180 RGB frames; full decoded-byte validation outside encode timer"}else{"Rust 2024 optimized LLVM IR compilation of 128 arithmetic functions; all exported functions checked"}.into();
+    r.implementation=if video{"FFV1 lossless encode; eight deterministic 320×180 RGB frames; full decoded byte validation outside encode timer"}else{"Rust 2024 optimized LLVM IR compilation of 128 arithmetic functions; all exported functions checked"}.into();
     r.metadata.insert(
         "Tool version".into(),
         String::from_utf8_lossy(&version)
@@ -240,7 +240,7 @@ pub fn run(j: &Job, cancel: &Cancellation, emit: &mut dyn FnMut(Event)) -> Resul
             .get("Tool version")
             .map_or("unknown", String::as_str)
     ));
-    r.limitations.push("Optional installed offline executable; tool startup and pipes are timed. Versions and machine-specific compiler configuration affect comparability. No network or output files requested.".into());
+    r.limitations.push("Optional installed offline executable; tool startup and pipes are timed. Versions and machine specific compiler configuration affect comparability. No network or output files requested.".into());
     Ok(r)
 }
 #[cfg(test)]

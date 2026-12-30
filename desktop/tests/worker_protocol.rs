@@ -222,7 +222,7 @@ fn all_real_workloads() {
                     .zip(&r.samples)
                     .all(|(a, b)| a.write_bytes == b.write_bytes)
             );
-            assert!(!r.incomplete_mix(), "one-sided mixed I/O smoke result");
+            assert!(!r.incomplete_mix(), "one sided mixed I/O smoke result");
             assert!(matches!(reports::compare(&report, &restored).as_slice(), [c] if c.compatible));
             println!(
                 "{:?}: {:.3} {} · {} samples",
@@ -371,5 +371,5 @@ fn bounded_edge_cases() {
             .iter()
             .any(|e| matches!(e,Event::Failed(reason) if reason.contains("No completed I/O")))
     );
-    println!("passed preparation-only budget rejection");
+    println!("passed preparation only budget rejection");
 }

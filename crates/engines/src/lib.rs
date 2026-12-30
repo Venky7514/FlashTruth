@@ -71,7 +71,7 @@ impl Benchmark for Engine {
         }
         r.phases = phases;
         r.telemetry = telemetry;
-        r.metadata.insert("Validation".into(),"Workload output checks completed without a reported mismatch; this is not proof of whole-machine stability.".into());
+        r.metadata.insert("Validation".into(),"Workload output checks completed without a reported mismatch; this is not proof of whole machine stability.".into());
         r.metadata.insert(
             "Mode".into(),
             if job.config.combined {
@@ -90,7 +90,7 @@ impl Benchmark for Engine {
             overhead.push(now.elapsed().as_nanos() as f64);
         }
         let timing = statistics::summarize(&overhead, true);
-        r.limitations.push(format!("Observed monotonic timer-pair overhead median {:.0} ns (1,000 post-run probes, not subtracted). Batch timing overhead matters most for very small kernels.",timing.median));
+        r.limitations.push(format!("Observed monotonic timer pair overhead median {:.0} ns (1,000 post run probes, not subtracted). Batch timing overhead matters most for very small kernels.",timing.median));
         r.analysis = analysis::analyze(&r);
         r.findings.extend(diagnostics::analyze(&r));
         Ok(r)
@@ -160,7 +160,7 @@ pub fn measure(
     unit: &str,
     lower: bool,
 ) -> Result<BenchmarkResult> {
-    emit(Event::Phase("Warm-up and output validation".into()));
+    emit(Event::Phase("Warm up and output validation".into()));
     let mut monitor = Monitor::new(spec.config.thermal_limit_c);
     monitor.check()?;
     job()?;
@@ -255,7 +255,7 @@ pub fn measure(
                 .collect(),
         });
     }
-    r.limitations.push("Raw samples aggregate measured batches into approximately 250 ms wall-clock windows. Throughput divides completed work by timed batch duration; setup, validation outside batches and duty-control sleeps are excluded. GPU frame percentiles use individual pass times.".into());
+    r.limitations.push("Raw samples aggregate measured batches into approximately 250 ms wall clock windows. Throughput divides completed work by timed batch duration; setup, validation outside batches and duty control sleeps are excluded. GPU frame percentiles use individual pass times.".into());
     r.limitations.push("Thermal readings are sampled once per second when exposed by the OS; the hottest available sensor is plotted and may belong to another component.".into());
     if monitor.max_temperature.is_none() {
         r.limitations.push(

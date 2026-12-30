@@ -4,8 +4,8 @@ FlashTruth   /   Your first measurement
 1. Save your work and close busy apps. Keep the same power mode and charger
    state when comparing runs. Use an optimized release build for measurements.
 
-2. Open Benchmarks and choose CPU. Click Run on the single-thread integer
-   test for a first look. Run starts just that row. Run selected starts the
+2. Open Benchmarks and choose CPU. For a first look, run the integer test
+   that uses one thread. Run starts just that row. Run selected starts the
    checked tests in order. Expand How it works to see what each test counts.
 
 3. Watch the graph. Use Stop or Esc to cancel. When the queue finishes,
@@ -29,7 +29,7 @@ FlashTruth   /   Your first measurement
    a row in Tests on the right to switch graphs. In a small window, open
    Tests above the graph. Use the column menu to compare performance,
    latency, temperatures or other measurements. Intervals shows each step
-   of the selected test. A dash means the test did not record that value.
+   of the selected test. N/A means the test did not record that value.
    IOPS counts storage operations per second. Lower latency means less
    waiting. P99 is the value at or below which 99% of readings fall.
 
@@ -52,7 +52,7 @@ Storage     Large files, scattered requests or save delays. Even read tests
 
 Memory      Data transfer, lookup delay and checks on allocated memory.
 
-Real-world  Tasks such as image resizing, file copying and database queries.
+Real world  Tasks such as image resizing, file copying and database queries.
             Video encoding needs FFmpeg. Code compilation needs rustc.
 
 Stress tests put sustained load on the machine. They are optional. Check

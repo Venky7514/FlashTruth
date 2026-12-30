@@ -22,12 +22,12 @@ impl Test {
                 "How does running reads and writes together affect drive speed?"
             }
             Self::IntegerSingle => {
-                "How fast can one CPU thread work through a chain of whole-number calculations?"
+                "How fast can one CPU thread work through a chain of whole number calculations?"
             }
             Self::IntegerMulti => {
-                "How fast can the selected CPU threads do whole-number calculations together?"
+                "How fast can the selected CPU threads do whole number calculations together?"
             }
-            Self::Float => "How quickly can the CPU calculate with high-precision decimal values?",
+            Self::Float => "How quickly can the CPU calculate with high precision decimal values?",
             Self::Simd => {
                 "How fast can the CPU multiply matching pairs of numbers and add up the products?"
             }
@@ -36,7 +36,7 @@ impl Test {
             Self::Compression => "How quickly can the CPU compress data already in memory?",
             Self::Decompression => "How quickly can the CPU unpack compressed data in memory?",
             Self::Crypto => {
-                "How fast can the CPU calculate a SHA-256 checksum to check data for changes?"
+                "How fast can the CPU calculate a SHA256 checksum to check data for changes?"
             }
             Self::Branch => {
                 "How quickly can the CPU process a series of decisions that depend on the input?"
@@ -53,10 +53,10 @@ impl Test {
                 "How quickly can the app write and check patterns in the selected portion of RAM?"
             }
             Self::GpuCompute => {
-                "How fast can the graphics processor perform 32-bit calculations in parallel?"
+                "How fast can the graphics processor perform 32 bit calculations in parallel?"
             }
             Self::GpuFp16 => {
-                "How fast can the graphics processor perform lower-precision 16-bit calculations?"
+                "How fast can the graphics processor perform lower precision 16 bit calculations?"
             }
             Self::GpuMatrix => "How quickly can the graphics processor multiply grids of numbers?",
             Self::GpuUpload => {
@@ -110,7 +110,7 @@ pub fn quantity(value: f64, unit: &str) -> String {
         "verified GB/s" => "gigabytes checked per second",
         "ns/access" => "nanoseconds per lookup",
         "µs" => "microseconds per write and sync",
-        "GFLOPS" => return format!("{value:.3} billion floating-point operations per second"),
+        "GFLOPS" => return format!("{value:.3} billion floating point operations per second"),
         "FPS" => "frames per second in this scene",
         "cycles/s" => "rounds per second",
         _ => return format!("{} {}", decimal(value), unit.replace("/s", " per second")),

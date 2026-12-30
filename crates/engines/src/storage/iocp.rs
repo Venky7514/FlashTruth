@@ -272,7 +272,7 @@ pub(super) fn run(
         let mut check = Aligned::new(block)?;
         f.read_exact(check.bytes_mut())?;
         if check.bytes() != expected {
-            return Err(Error::Validation("IOCP post-run data mismatch".into()));
+            return Err(Error::Validation("IOCP post run data mismatch".into()));
         }
     }
     Ok(Measurements {

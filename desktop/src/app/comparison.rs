@@ -80,7 +80,7 @@ fn mean(values: impl Iterator<Item = f64>) -> Option<f64> {
 }
 fn cells(r: &BenchmarkResult, view: usize) -> [String; 2] {
     let s = &r.summary;
-    let absent = || "—".into();
+    let absent = || "N/A".into();
     match view {
         1 => [
             mean_latency(r).map_or_else(absent, delay),
@@ -204,25 +204,25 @@ impl Table {
                             let s = &r.samples[i];
                             let dt = s.elapsed_s
                                 - i.checked_sub(1).map_or(0., |j| r.samples[j].elapsed_s);
-                            let temp = s.temperature_c.map_or("—".into(), |t| format!("{t:.1}"));
+                            let temp = s.temperature_c.map_or("N/A".into(), |t| format!("{t:.1}"));
                             let time = format!("{:.3}", s.elapsed_s);
                             let rate = |count: Option<u64>, scale: f64| {
                                 count
                                     .filter(|_| dt > 0.)
-                                    .map_or("—".into(), |n| number(n as f64 / dt / scale))
+                                    .map_or("N/A".into(), |n| number(n as f64 / dt / scale))
                             };
                             let values = match self.step_view {
                                 1 => [
                                     time,
                                     number(s.value),
-                                    s.clock_mhz.map_or("—".into(), |v| v.to_string()),
+                                    s.clock_mhz.map_or("N/A".into(), |v| v.to_string()),
                                     temp,
                                 ],
                                 2 => [
                                     time,
                                     s.operations.to_string(),
                                     s.bytes.to_string(),
-                                    s.write_bytes.map_or("—".into(), |v| v.to_string()),
+                                    s.write_bytes.map_or("N/A".into(), |v| v.to_string()),
                                 ],
                                 3 => [
                                     time,
@@ -233,7 +233,7 @@ impl Table {
                                 _ => [
                                     time,
                                     number(s.value),
-                                    s.latency_us.map_or("—".into(), delay),
+                                    s.latency_us.map_or("N/A".into(), delay),
                                     temp,
                                 ],
                             };
@@ -375,7 +375,7 @@ impl Table {
                 }
             });
             ui.label(
-                RichText::new("Select a row to open its graph. A dash means no measurement.")
+                RichText::new("Select a row to open its graph. N/A means no measurement.")
                     .small()
                     .color(colors.muted),
             );
@@ -396,7 +396,7 @@ mod tests {
         assert_eq!(mean([0.].into_iter()), Some(0.));
         assert_eq!(mean_latency(&r), None);
         assert_eq!(peak_temp(&r), None);
-        assert_eq!(cells(&r, 1), ["—", "—"]);
+        assert_eq!(cells(&r, 1), ["N/A", "N/A"]);
         r.samples[2].temperature_c = Some(0.);
         assert_eq!(peak_temp(&r), Some(0.));
         r.telemetry.push(Telemetry {
@@ -420,7 +420,7 @@ mod tests {
         r.samples[0].operations = 3;
         r.samples[1].latency_us = Some(100.);
         assert_eq!(cells(&r, 1), ["175.00 µs", "5.00"]);
-        assert_eq!(cells(&r, 8)[1], "—");
+        assert_eq!(cells(&r, 8)[1], "N/A");
         for sample in &mut r.samples {
             sample.write_bytes = Some(100);
         }

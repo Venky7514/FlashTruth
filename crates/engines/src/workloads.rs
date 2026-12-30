@@ -132,7 +132,7 @@ pub fn run(j: &Job, cancel: &Cancellation, emit: &mut dyn FnMut(Event)) -> Resul
             };
             if !valid {
                 return Err(Error::Validation(
-                    "real-world dataset output mismatch".into(),
+                    "real world dataset output mismatch".into(),
                 ));
             }
             Ok((amount / elapsed, bytes, 1, elapsed))
@@ -144,7 +144,7 @@ pub fn run(j: &Job, cancel: &Cancellation, emit: &mut dyn FnMut(Event)) -> Resul
         false,
     )?;
     r.implementation =
-        "Deterministic dataset v1; SQLite in-memory; image 1024² RGB; JSON 10,000 records".into();
+        "Deterministic dataset v1; SQLite in memory; image 1024² RGB; JSON 10,000 records".into();
     Ok(r)
 }
 fn db_error(e: rusqlite::Error) -> Error {

@@ -218,7 +218,7 @@ impl Test {
             Self::MixedIo => "Mixed random I/O",
             Self::SustainedWrite => "Sustained write",
             Self::SyncLatency => "Filesystem synchronization",
-            Self::CacheRecovery => "Write-cache recovery",
+            Self::CacheRecovery => "Write cache recovery",
             Self::IoInterference => "Read/write interference",
             Self::IntegerSingle => "Integer · single thread",
             Self::IntegerMulti => "Integer · parallel",
@@ -228,9 +228,9 @@ impl Test {
             Self::Sort => "Integer sorting",
             Self::Compression => "DEFLATE compression",
             Self::Decompression => "DEFLATE decompression",
-            Self::Crypto => "SHA-256 throughput",
-            Self::Branch => "Branch-heavy traversal",
-            Self::Cache => "Cache-sensitive traversal",
+            Self::Crypto => "SHA256 throughput",
+            Self::Branch => "Branch heavy traversal",
+            Self::Cache => "Cache sensitive traversal",
             Self::MemoryRead => "Memory read",
             Self::MemoryWrite => "Memory write",
             Self::MemoryCopy => "Memory copy",
@@ -278,7 +278,7 @@ impl Test {
                 "Interleaves seeded random reads and writes at the selected read percentage. All preparation and write operations count toward the write cap."
             }
             Self::SustainedWrite => {
-                "Cycles sequential writes to observe sustained throughput and possible cache-related drops. Explicit selection and a finite write budget are required."
+                "Cycles sequential writes to observe sustained throughput and possible cache related drops. Explicit selection and a finite write budget are required."
             }
             Self::SyncLatency => {
                 "Measures a write followed by filesystem data synchronization. Microseconds include the write and synchronization; device durability is not independently established."
@@ -296,34 +296,34 @@ impl Test {
                 "Runs checked integer kernels on the selected number of Rayon threads. Use thread scaling to inspect parallel efficiency."
             }
             Self::Float => {
-                "Executes dependent FP64 multiply-add arithmetic. Reports mathematically counted GFLOPS for this scalar kernel."
+                "Executes dependent FP64 multiply add arithmetic. Reports mathematically counted GFLOPS for this scalar kernel."
             }
             Self::Simd => {
-                "Computes a vector dot product with runtime-selected SSE2 or scalar code. Validates against a scalar reference and records the executed implementation."
+                "Computes a vector dot product with runtime selected SSE2 or scalar code. Validates against a scalar reference and records the executed implementation."
             }
             Self::Matrix => {
-                "Multiplies deterministic 128 by 128 CPU matrices. Reports GFLOPS using two operations per multiply-add."
+                "Multiplies deterministic 128 by 128 CPU matrices. Reports GFLOPS using two operations per multiply add."
             }
             Self::Sort => {
                 "Sorts deterministic integer data and checks ordering. Reports elements per second; preparing the input is outside timing."
             }
             Self::Compression => {
-                "Compresses deterministic in-memory data with DEFLATE. MB/s counts original input bytes; use File compression for filesystem work."
+                "Compresses deterministic in memory data with DEFLATE. MB/s counts original input bytes; use File compression for filesystem work."
             }
             Self::Decompression => {
-                "Decompresses a prepared in-memory DEFLATE stream. Output bytes are checked against the generated source."
+                "Decompresses a prepared in memory DEFLATE stream. Output bytes are checked against the generated source."
             }
             Self::Crypto => {
-                "Hashes deterministic data with SHA-256 and checks the digest. Reports input MB/s."
+                "Hashes deterministic data with SHA256 and checks the digest. Reports input MB/s."
             }
             Self::Branch => {
-                "Executes data-dependent branches over a deterministic kernel. Reports iterations per second with output validation."
+                "Executes data dependent branches over a deterministic kernel. Reports iterations per second with output validation."
             }
             Self::Cache => {
-                "Traverses a cache-sensitive working set. Results depend on the configured allocation and detected cache hierarchy."
+                "Traverses a cache sensitive working set. Results depend on the configured allocation and detected cache hierarchy."
             }
             Self::MemoryRead => {
-                "Reads and checks a bounded working set. Reports payload GB/s; allocations that fit in CPU cache do not establish main-memory bandwidth."
+                "Reads and checks a bounded working set. Reports payload GB/s; allocations that fit in CPU cache do not establish main memory bandwidth."
             }
             Self::MemoryWrite => {
                 "Writes a bounded working set and validates its contents. Select multiple threads to test parallel bandwidth."
@@ -332,22 +332,22 @@ impl Test {
                 "Copies a bounded working set and checks the destination. GB/s counts payload once, while memory traffic includes both reads and writes."
             }
             Self::PointerChase => {
-                "Follows a randomized single-cycle dependent pointer chain. Reports ns/access; working-set scaling reveals possible cache and TLB transitions."
+                "Follows a randomized single cycle dependent pointer chain. Reports ns/access; working set scaling reveals possible cache and TLB transitions."
             }
             Self::Allocation => {
                 "Allocates and releases bounded buffers. Reports allocations per second, including the allocation work itself."
             }
             Self::MemoryIntegrity => {
-                "Writes and verifies deterministic patterns within a bounded process allocation. Passing does not establish whole-system or reserved-memory stability."
+                "Writes and verifies deterministic patterns within a bounded process allocation. Passing does not establish whole system or reserved memory stability."
             }
             Self::GpuCompute => {
                 "Runs checked FP32 arithmetic in a WGSL compute shader. Reports GFLOPS using GPU timestamps when supported."
             }
             Self::GpuFp16 => {
-                "Runs checked half-precision arithmetic only on adapters exposing shader FP16. Unsupported devices explicitly skip this test."
+                "Runs checked half precision arithmetic only on adapters exposing shader FP16. Unsupported devices explicitly skip this test."
             }
             Self::GpuMatrix => {
-                "Multiplies deterministic matrices in a compute shader and checks CPU-reference output. Reports GFLOPS."
+                "Multiplies deterministic matrices in a compute shader and checks CPU reference output. Reports GFLOPS."
             }
             Self::GpuUpload => {
                 "Transfers host data to a GPU buffer and waits for completion. Reports GB/s including host staging and synchronization."
@@ -365,13 +365,13 @@ impl Test {
                 "Renders a deterministic offscreen 3D scene with materials, lights, sphere shadows and particles. Reports FPS and frame times independently of VSync and window size."
             }
             Self::VramIntegrity => {
-                "Fills the requested GPU allocation with address-dependent patterns and verifies every word by readback. Driver-managed residency limits claims about physical VRAM coverage."
+                "Fills the requested GPU allocation with address dependent patterns and verifies every word by readback. Driver managed residency limits claims about physical VRAM coverage."
             }
             Self::Json => {
                 "Parses 10,000 generated JSON records and checks known values. Reports input MB/s without network access."
             }
             Self::Text => {
-                "Scans generated text and validates a word-count predicate. Reports input MB/s."
+                "Scans generated text and validates a word count predicate. Reports input MB/s."
             }
             Self::ImageResize => {
                 "Resizes a deterministic 1024 by 1024 RGB image using Lanczos3. Reports images per second."
@@ -380,7 +380,7 @@ impl Test {
                 "Encodes a generated RGB image as PNG and decodes it losslessly. Reports complete verified roundtrips per second."
             }
             Self::Database => {
-                "Runs reproducible aggregate queries over 10,000 in-memory SQLite rows. No persistent application database is created."
+                "Runs reproducible aggregate queries over 10,000 in memory SQLite rows. No persistent application database is created."
             }
             Self::FileCompress => {
                 "Streams the configured file dataset into a gzip archive using bounded buffers. Reports uncompressed MB/s and verifies decoded bytes outside timing."
@@ -606,17 +606,21 @@ impl Config {
     }
     pub fn validate(&self) -> Result<()> {
         if !(1..=3600).contains(&self.seconds) || !(1..=10).contains(&self.iterations) {
-            return Err(Error::Invalid("duration 1–3600 s; iterations 1–10".into()));
+            return Err(Error::Invalid(
+                "duration 1 to 3600 s; iterations 1 to 10".into(),
+            ));
         }
         if !(1..=256).contains(&self.threads) || !(1..=64).contains(&self.queue_depth) {
-            return Err(Error::Invalid("threads 1–256; queue depth 1–64".into()));
+            return Err(Error::Invalid(
+                "threads 1 to 256; queue depth 1 to 64".into(),
+            ));
         }
         if self
             .working_set_kib
             .is_some_and(|k| !(4..=8192 * 1024).contains(&k))
         {
             return Err(Error::Invalid(
-                "working set override must be 4 KiB–8 GiB".into(),
+                "working set override must be 4 KiB to 8 GiB".into(),
             ));
         }
         if !(1..=65536).contains(&self.file_count)
@@ -635,7 +639,7 @@ impl Config {
             || self.file_mib * MIB < (self.block_kib * 1024) as u64
         {
             return Err(Error::Invalid(
-                "block must be a multiple of 4 KiB, 4–4096 KiB, and fit the file".into(),
+                "block must be a multiple of 4 KiB, 4 to 4096 KiB, and fit the file".into(),
             ));
         }
         if self.read_percent > 100
@@ -649,7 +653,7 @@ impl Config {
         }
         if self.recovery_seconds > 3600 || self.vram_mib.is_some_and(|v| v == 0 || v > 32768) {
             return Err(Error::Invalid(
-                "recovery pause 0–3600 s; VRAM allocation 1–32768 MiB".into(),
+                "recovery pause 0 to 3600 s; VRAM allocation 1 to 32768 MiB".into(),
             ));
         }
         Ok(())

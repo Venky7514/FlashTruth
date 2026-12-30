@@ -52,7 +52,7 @@ def main():
     if not __debug__:
         raise RuntimeError('Assertions must be enabled')
     if subprocess.check_output(['stat', '-f', '-c', '%T', '/dev/shm'], text=True).strip() != 'tmpfs':
-        raise RuntimeError('Requires a RAM-backed /dev/shm')
+        raise RuntimeError('Requires /dev/shm backed by RAM')
     invalid = dict(seconds=0, iterations=11, threads=0, queue_depth=65,
                    working_set_kib=3, file_count=0, memory_mib=0, file_mib=0,
                    write_budget_mib=0, block_kib=6, read_percent=101,

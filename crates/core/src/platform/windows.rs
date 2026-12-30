@@ -293,7 +293,7 @@ fn extended_details(h: &mut Hardware) {
                 && size > 0
             {
                 h.caches
-                    .push(format!("L{} firmware-reported: {}K", level - 2, size));
+                    .push(format!("L{} firmware reported: {}K", level - 2, size));
             }
         }
         for (sql, label) in [
@@ -354,7 +354,7 @@ fn extended_details(h: &mut Hardware) {
                                 "12" => "SD",
                                 "13" => "MMC",
                                 "14" => "Virtual",
-                                "15" => "File-backed virtual",
+                                "15" => "File backed virtual",
                                 "16" => "Storage Spaces",
                                 "17" => "NVMe",
                                 _ => &value,

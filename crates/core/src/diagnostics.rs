@@ -39,7 +39,7 @@ pub fn analyze(r: &BenchmarkResult) -> Vec<Finding> {
         ));
     }
     if comparable && let Some(i) = s.drop_index {
-        f.push(finding("Sustained throughput drop",format!("Drop near {:.1} seconds, after {} measured bytes",r.samples[i].elapsed_s,r.samples[..i].iter().map(|s|s.bytes).sum::<u64>()),"Three consecutive samples fell below 70% of the previous three-sample mean. A storage write cache boundary is one possible cause, not a confirmed diagnosis.","Compare temperature, buffered/direct mode, free space and repeat runs."));
+        f.push(finding("Sustained throughput drop",format!("Drop near {:.1} seconds, after {} measured bytes",r.samples[i].elapsed_s,r.samples[..i].iter().map(|s|s.bytes).sum::<u64>()),"Three consecutive samples fell below 70% of the previous three sample mean. A storage write cache boundary is one possible cause, not a confirmed diagnosis.","Compare temperature, buffered/direct mode, free space and repeat runs."));
     }
     if comparable && let Some(correlation) = r.analysis.temperature_correlation {
         let adverse = if r.lower_is_better {
@@ -52,7 +52,7 @@ pub fn analyze(r: &BenchmarkResult) -> Vec<Finding> {
                 "Performance correlates with measured temperature",
                 format!("Pearson r={correlation:.3}; {} samples", r.samples.len()),
                 "The available sensor is correlated with performance, but may not belong to the tested component. Correlation does not establish thermal throttling.",
-                "Inspect component-specific thermal limits, clocks and repeat under controlled background load.",
+                "Inspect component specific thermal limits, clocks and repeat under controlled background load.",
             );
             item.confidence = "Low".into();
             f.push(item);
@@ -65,7 +65,7 @@ pub fn analyze(r: &BenchmarkResult) -> Vec<Finding> {
         f.push(finding("Background CPU activity",format!("Mean {:.1}% of total CPU capacity outside the worker and its helper processes",load),"Other processes were using CPU capacity during measurement, which can affect repeatability.","Close competing workloads and repeat the benchmark."));
     }
     if let Some(drop) = &r.analysis.cache_drop {
-        f.push(finding("Write-cache boundary candidate",format!("After {} measured write bytes; post-drop {:.2} {}; post-drop CV {:.1}%",drop.measured_write_boundary_bytes,drop.post_drop_mean,r.unit,drop.post_drop_cv*100.),"This is an effective boundary candidate within a cyclic file workload, not a physical SLC capacity measurement. Temperature, write amplification and firmware housekeeping may also explain the drop.","Compare the recovery experiment, thermal correlation and repeated runs. Increase the budget only after explicitly considering endurance."));
+        f.push(finding("Write cache boundary candidate",format!("After {} measured write bytes; post drop {:.2} {}; post drop CV {:.1}%",drop.measured_write_boundary_bytes,drop.post_drop_mean,r.unit,drop.post_drop_cv*100.),"This is an effective boundary candidate within a cyclic file workload, not a physical SLC capacity measurement. Temperature, write amplification and firmware housekeeping may also explain the drop.","Compare the recovery experiment, thermal correlation and repeated runs. Increase the budget only after explicitly considering endurance."));
     }
     f
 }
@@ -89,7 +89,7 @@ pub fn health(h: &Hardware) -> Vec<Finding> {
                 .zip(p.maximum_gt_s)
                 .is_some_and(|(a, b)| a > 0. && a < b)
         {
-            f.push(finding("PCIe link below reported capability",format!("{} · Current {} · Maximum {}", p.device, link_description(p.current_gt_s,p.current_lanes),link_description(p.maximum_gt_s,p.maximum_lanes)),"The observed negotiated link is below the device-reported capability. Idle power saving, motherboard wiring and link training can affect this reading.","Check again under load and consult the motherboard slot specification before changing hardware."));
+            f.push(finding("PCIe link below reported capability",format!("{} · Current {} · Maximum {}", p.device, link_description(p.current_gt_s,p.current_lanes),link_description(p.maximum_gt_s,p.maximum_lanes)),"The observed negotiated link is below the device reported capability. Idle power saving, motherboard wiring and link training can affect this reading.","Check again under load and consult the motherboard slot specification before changing hardware."));
         }
     }
     let speeds: Vec<_> = h
@@ -127,7 +127,7 @@ pub fn health(h: &Hardware) -> Vec<Finding> {
             || (key.contains("ATA SMART") && value.contains("NORMALIZED THRESHOLD FAILED"));
         if warning {
             let mut item = finding(
-                "Hardware-reported health warning",
+                "Hardware reported health warning",
                 format!("{key}: {value}"),
                 "A standardized health log or OS error counter reports an adverse condition. Historical counters do not alone establish a current failure.",
                 "Back up important data and review the device manufacturer's diagnostic guidance.",
@@ -137,7 +137,7 @@ pub fn health(h: &Hardware) -> Vec<Finding> {
         }
     }
     if h.power_profile.as_deref() == Some("powersave") {
-        f.push(finding("Power-saving governor reported","CPU governor: powersave".into(),"Governor name alone does not prove reduced performance; behavior depends on the active driver.","Record the power policy when comparing sessions."));
+        f.push(finding("Power saving governor reported","CPU governor: powersave".into(),"Governor name alone does not prove reduced performance; behavior depends on the active driver.","Record the power policy when comparing sessions."));
     }
     f
 }

@@ -95,14 +95,14 @@ pub fn run(j: &Job, cancel: &Cancellation, emit: &mut dyn FnMut(Event)) -> Resul
         encoder.finish()?.sync_all()?;
     }
     emit(Event::Phase(
-        "Warm-up: 4 KiB filesystem and codec roundtrip".into(),
+        "Warm up: 4 KiB filesystem and codec roundtrip".into(),
     ));
     budget.reserve(4096)?;
     let mut warm = create(&output)?;
     warm.write_all(&data[..4096])?;
     drop(warm);
     if std::fs::read(&output)? != data[..4096] {
-        return Err(Error::Validation("file warm-up mismatch".into()));
+        return Err(Error::Validation("file warm up mismatch".into()));
     }
     std::fs::remove_file(&output)?;
     let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
@@ -111,7 +111,7 @@ pub fn run(j: &Job, cancel: &Cancellation, emit: &mut dyn FnMut(Event)) -> Resul
     let mut decoded = Vec::new();
     GzDecoder::new(&encoded[..]).read_to_end(&mut decoded)?;
     if decoded != data[..4096] {
-        return Err(Error::Validation("codec warm-up mismatch".into()));
+        return Err(Error::Validation("codec warm up mismatch".into()));
     }
     let start = Instant::now();
     let mut samples = vec![];
@@ -280,7 +280,7 @@ pub fn run(j: &Job, cancel: &Cancellation, emit: &mut dyn FnMut(Event)) -> Resul
         .to_string(),
     );
     r.metadata.insert("Seed".into(), j.config.seed.to_string());
-    r.limitations.push("Buffered file operations, including open/close and cooperative checks; OS cache may dominate. Dataset repeats a seeded 64 KiB block. Reported MB/s uses uncompressed payload bytes. SHA-256 verification and deletion are outside timing. Preparation and 4 KiB warm-up writes count toward the cap; gzip output reserves a conservative upper bound. No physical-media bandwidth claim.".into());
+    r.limitations.push("Buffered file operations, including open/close and cooperative checks; OS cache may dominate. Dataset repeats a seeded 64 KiB block. Reported MB/s uses uncompressed payload bytes. SHA256 verification and deletion are outside timing. Preparation and 4 KiB warm up writes count toward the cap; gzip output reserves a conservative upper bound. No physical media bandwidth claim.".into());
     if exhausted {
         r.limitations.push(
             "Write budget ended the run before all requested time/iterations completed.".into(),

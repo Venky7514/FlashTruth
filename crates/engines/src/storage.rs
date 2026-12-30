@@ -271,7 +271,7 @@ pub fn run(
     if job.test == Test::CacheRecovery {
         let before = results[0].summary.sustained;
         let after = results[1].summary.initial;
-        r.metadata.insert("Recovery comparison".into(),format!("Before-idle sustained {before:.3} MB/s; after-idle initial {after:.3} MB/s; idle {} s",job.config.recovery_seconds));
+        r.metadata.insert("Recovery comparison".into(),format!("Before idle sustained {before:.3} MB/s; after idle initial {after:.3} MB/s; idle {} s",job.config.recovery_seconds));
         r.limitations.push("Recovery phases reuse the same prepared file and shared write budget. Recovery is an observed throughput change, not proof of SLC cache regeneration; prior allocations and preparation writes can alter device cache state.".into());
     }
     if job.test == Test::IoInterference {
@@ -386,7 +386,7 @@ fn prepare(job: &Job, cancel: &Cancellation, emit: &mut dyn FnMut(Event)) -> Res
     prep.sync_all()?;
     drop(prep);
     let mut direct = c.direct;
-    let mut limitations=vec!["Queue depth uses concurrent blocking OS file operations on dedicated threads; it is not native io_uring/IOCP. Achieved depth is summed I/O residence time divided by measured wall time.".into(),"Direct I/O bypasses the OS data cache when supported, but does not bypass device caches. Throughput excludes preparation; reported host-write budget includes it.".into()];
+    let mut limitations=vec!["Queue depth uses concurrent blocking OS file operations on dedicated threads; it is not native io_uring/IOCP. Achieved depth is summed I/O residence time divided by measured wall time.".into(),"Direct I/O bypasses the OS data cache when supported, but does not bypass device caches. Throughput excludes preparation; reported host write budget includes it.".into()];
     let mut probe = match options(direct).open(&path) {
         Ok(f) => f,
         Err(e) if direct => {
@@ -416,7 +416,7 @@ fn prepare(job: &Job, cancel: &Cancellation, emit: &mut dyn FnMut(Event)) -> Res
         limitations.push("BUFFERED I/O: reads may be served from RAM; these measurements are not physical drive bandwidth.".into());
     }
     if platform::memory_filesystem(&job.directory) {
-        limitations.push("MEMORY-BACKED FILESYSTEM: this target measures RAM-backed file I/O, not physical storage; accepting a direct-I/O flag does not change the backing medium.".into());
+        limitations.push("MEMORY BACKED FILESYSTEM: this target measures RAM backed file I/O, not physical storage; accepting a direct I/O flag does not change the backing medium.".into());
     }
     Ok(Prepared {
         owned,
@@ -569,7 +569,7 @@ fn run_one(
                 return Ok(r);
             }
             Err(e) => limitations.push(format!(
-                "io_uring unavailable ({:?}); using bounded blocking-thread fallback.",
+                "io_uring unavailable ({:?}); using bounded blocking thread fallback.",
                 e.kind()
             )),
         }
@@ -659,7 +659,7 @@ fn run_one(
                         f.seek(SeekFrom::Start(0))?;
                         f.read_exact(buffer.bytes_mut())?;
                         if buffer.bytes() != expected {
-                            return Err(Error::Validation("post-run storage data mismatch".into()));
+                            return Err(Error::Validation("post run storage data mismatch".into()));
                         }
                     }
                     Ok(())
@@ -819,7 +819,7 @@ fn finish(
             .push("Write budget reached; execution stopped before the requested duration.".into());
     }
     if job.test == Test::SustainedWrite && r.summary.drop_index.is_none() {
-        limitations.push("Cache boundary was not observed within the tested range. The file is reused cyclically; this is not a full-device cache-capacity measurement.".into());
+        limitations.push("Cache boundary was not observed within the tested range. The file is reused cyclically; this is not a full device cache capacity measurement.".into());
     }
     r.limitations = limitations;
     r

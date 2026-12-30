@@ -440,7 +440,7 @@ impl App {
             .or_else(|| outcomes.iter().find(|o| o.status != "Completed"))
         {
             self.status = format!(
-                "{} · {} — {}",
+                "{} · {} · {}",
                 issue.test.name(),
                 issue.status,
                 issue.message
@@ -552,7 +552,7 @@ impl App {
                             } else {
                                 (
                                     "Completed",
-                                    "Output checks passed for the observed duration. Whole-machine stability remains unverified.",
+                                    "Output checks passed for the observed duration. Whole machine stability remains unverified.",
                                 )
                             };
                             self.report.outcomes.push(reports::Outcome {
@@ -748,10 +748,10 @@ impl App {
                 ui.label("Test file (MiB)");
                 ui.add(egui::DragValue::new(&mut c.file_mib).range(1..=1048576));
                 ui.end_row();
-                ui.label("Small-file count");
+                ui.label("Small file count");
                 ui.add(egui::DragValue::new(&mut c.file_count).range(1..=65536));
                 ui.end_row();
-                ui.label("Hard host-write budget / test (MiB)");
+                ui.label("Hard host write budget / test (MiB)");
                 ui.add(egui::DragValue::new(&mut c.write_budget_mib).range(1..=4194304));
                 ui.end_row();
                 ui.label("Block size (KiB)");
@@ -816,7 +816,7 @@ impl App {
             Category::Gpu => "GPU",
             Category::Storage => "Storage",
             Category::Memory => "Memory",
-            Category::Workloads => "Real-world",
+            Category::Workloads => "Real world",
         };
         let selected = category_name(self.category);
         let categories = |ui: &mut egui::Ui| {
@@ -977,7 +977,7 @@ impl App {
                         if test == Test::VramIntegrity {
                             "Intensive · explicit selection only"
                         } else {
-                            "Write-intensive · explicit selection only"
+                            "Write intensive · explicit selection only"
                         },
                     );
                 }
@@ -998,12 +998,12 @@ impl App {
             ui.label("Each point is a separate sequential run with an explicit configuration.");
             let choices = match self.category {
                 Category::Storage => vec![
-                    "Queue-depth scaling",
-                    "Block-size scaling",
+                    "Queue depth scaling",
+                    "Block size scaling",
                     "Buffered / direct comparison",
                 ],
                 Category::Cpu => vec!["Thread scaling"],
-                Category::Memory => vec!["Working-set scaling"],
+                Category::Memory => vec!["Working set scaling"],
                 _ => vec![],
             };
             for label in choices {
@@ -1018,8 +1018,8 @@ impl App {
                         _ => Test::PointerChase,
                     };
                     let values: Vec<u64> = match label {
-                        "Queue-depth scaling" => vec![1, 2, 4, 8, 16, 32, 64],
-                        "Block-size scaling" => vec![4, 8, 16, 64, 1024],
+                        "Queue depth scaling" => vec![1, 2, 4, 8, 16, 32, 64],
+                        "Block size scaling" => vec![4, 8, 16, 64, 1024],
                         "Buffered / direct comparison" => vec![0, 1],
                         "Thread scaling" => vec![1, 2, 4, 8, self.prefs.config.threads as u64],
                         _ => vec![
@@ -1030,8 +1030,8 @@ impl App {
                     for v in values {
                         let mut j = self.jobs(vec![test]).remove(0);
                         match label {
-                            "Queue-depth scaling" => j.config.queue_depth = v as usize,
-                            "Block-size scaling" => j.config.block_kib = v as usize,
+                            "Queue depth scaling" => j.config.queue_depth = v as usize,
+                            "Block size scaling" => j.config.block_kib = v as usize,
                             "Buffered / direct comparison" => j.config.direct = v != 0,
                             "Thread scaling" => j.config.threads = v as usize,
                             _ => j.config.working_set_kib = Some(v),
@@ -1266,7 +1266,7 @@ impl App {
         });
         ui.add_space(4.);
         ui.collapsing("About these readings", |ui| {
-            ui.label("NVMe standardized health and ATA SMART are queried read-only when the controller and OS permit access. ATA raw counters remain vendor-specific. Missing readings do not establish good health.");
+            ui.label("NVMe standardized health and ATA SMART are queried read only when the controller and OS permit access. ATA raw counters remain vendor specific. Missing readings do not establish good health.");
             ui.label("RAM module speed, channel configuration, GPU VRAM capacity, PCIe link limits and throttling flags: unavailable unless reported above. No values are inferred.");
         });
         if self.viewing_imported || self.restored {
@@ -1634,7 +1634,7 @@ impl App {
                 });
         });
         if let Some(l) = &r.latency {
-            egui::CollapsingHeader::new("Completion / frame-time distribution").show(ui, |ui| {
+            egui::CollapsingHeader::new("Completion / frame time distribution").show(ui, |ui| {
                 Plot::new("latency_histogram")
                     .height(180.)
                     .x_axis_label("Latency (microseconds)")
@@ -1761,7 +1761,7 @@ impl App {
                         transition
                             .likely_level
                             .as_deref()
-                            .unwrap_or("Cache/TLB/main-memory boundary candidate"),
+                            .unwrap_or("Cache/TLB/main memory boundary candidate"),
                         transition.confidence
                     ));
                 }
@@ -1876,7 +1876,7 @@ impl App {
             }
         });
         ui.collapsing("Keyboard shortcuts & about", |ui| {
-            ui.label("Keyboard: Ctrl+1–6 selects a page; Escape cancels queued and active tests; Tab/Shift+Tab navigates controls. Interface scaling supports high-DPI displays.");
+            ui.label("Keyboard: Ctrl+1 through Ctrl+6 selects a page; Escape cancels queued and active tests; Tab/Shift+Tab navigates controls. Interface scaling supports high DPI displays.");
             ui.label("Offline · No accounts or telemetry");
             ui.label(format!("FlashTruth {PRODUCT_VERSION} · MIT license"));
         });
@@ -2019,12 +2019,12 @@ impl eframe::App for App {
             let mut declined = false;
             egui::Modal::new(egui::Id::unique("storage_confirmation")).show(ui.ctx(), |ui| {
                 ui.heading("Confirm storage workload");
-                ui.label(format!("{count} file-based tests · maximum total host writes {writes} MiB"));
+                ui.label(format!("{count} file based tests · maximum total host writes {writes} MiB"));
                 if let Some(job)=jobs.iter().find(|job|job.test.uses_files()) {
                     ui.label(format!("Target · {}",job.directory.display()));
                 }
-                ui.label("The limit includes preparation. Each test checks for 1 GiB of free space beyond its planned files. Only new files inside application-owned directories are used.");
-                if large {ui.colored_label(colors.amber,"Write-intensive workloads consume SSD endurance and may expose thermal or device faults.");}
+                ui.label("The limit includes preparation. Each test checks for 1 GiB of free space beyond its planned files. Only new files inside application owned directories are used.");
+                if large {ui.colored_label(colors.amber,"Write intensive workloads consume SSD endurance and may expose thermal or device faults.");}
                 ui.horizontal(|ui| {
                     accepted=ui.button("Confirm and run").clicked();
                     declined=ui.button("Cancel").clicked();
@@ -2042,11 +2042,11 @@ impl eframe::App for App {
 }
 fn statistics_panel(ui: &mut egui::Ui, r: &BenchmarkResult) {
     if let Some([lo, hi]) = r.analysis.mean_ci95 {
-        ui.label(format!("Mean 95% moving-block bootstrap interval: {lo:.3}–{hi:.3} {} (descriptive uncertainty)",r.unit));
+        ui.label(format!("Mean 95% moving block bootstrap interval: {lo:.3} to {hi:.3} {} (descriptive uncertainty)",r.unit));
     }
     if let Some([lo, hi]) = r.analysis.repeat_ci95 {
         ui.label(format!(
-            "Repeat-mean 95% interval: {lo:.3}–{hi:.3} {}",
+            "Repeat mean 95% interval: {lo:.3} to {hi:.3} {}",
             r.unit
         ));
     }

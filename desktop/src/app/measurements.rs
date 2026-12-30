@@ -32,7 +32,7 @@ impl Group {
             );
             self.add(
                 format!("{label} · range"),
-                format!("{min:.1} – {max:.1} {unit}"),
+                format!("{min:.1} to {max:.1} {unit}"),
             );
         }
     }
@@ -394,7 +394,7 @@ fn readings(ui: &mut egui::Ui, r: &BenchmarkResult) {
                 .strong()
                 .color(colors.accent),
         );
-        ui.colored_label(colors.muted,"Each row covers one interval ending at the displayed time. A dash means no reading was available.");
+        ui.colored_label(colors.muted,"Each row covers one interval ending at the displayed time. N/A means no reading was available.");
         egui::ScrollArea::horizontal()
             .id_salt("readings-x")
             .show(ui, |ui| {
@@ -422,7 +422,7 @@ fn readings(ui: &mut egui::Ui, r: &BenchmarkResult) {
                                     _ => s.clock_mhz.map(|v| v.to_string()),
                                 };
                                 (
-                                    v.unwrap_or_else(|| "—".into()),
+                                    v.unwrap_or_else(|| "N/A".into()),
                                     if i == 1 { colors.mint } else { colors.muted },
                                 )
                             } else {
@@ -472,7 +472,7 @@ pub(super) fn highlights(ui: &mut egui::Ui, r: &BenchmarkResult) {
     };
     values.push((
         latency_label,
-        latency.map_or_else(|| "—".into(), delay),
+        latency.map_or_else(|| "N/A".into(), delay),
         if latency.is_some() {
             "Average"
         } else {
@@ -482,7 +482,7 @@ pub(super) fn highlights(ui: &mut egui::Ui, r: &BenchmarkResult) {
     let temp = peak_temp(r);
     values.push((
         "Peak temperature",
-        temp.map_or_else(|| "—".into(), |t| format!("{t:.1} °C")),
+        temp.map_or_else(|| "N/A".into(), |t| format!("{t:.1} °C")),
         if temp.is_some() {
             "Hottest sensor"
         } else {
@@ -504,7 +504,7 @@ pub(super) fn highlights(ui: &mut egui::Ui, r: &BenchmarkResult) {
         .filter_map(|s| s.cpu_percent)
         .reduce(f32::max)
     {
-        values.push(("Peak CPU use", format!("{v:.1}%"), "System-wide"));
+        values.push(("Peak CPU use", format!("{v:.1}%"), "System wide"));
     }
     if r.bytes > 0 {
         values.push(("Data processed", size(r.bytes.into()), "Measured total"));

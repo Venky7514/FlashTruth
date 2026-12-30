@@ -57,7 +57,7 @@ pub fn parse_nvme_health(bytes: &[u8]) -> Option<Vec<(String, String)>> {
         ("NVMe host reads (bytes)", 32, 512000u128),
         ("NVMe host writes (bytes)", 48, 512000),
         ("NVMe power cycles", 112, 1),
-        ("NVMe power-on hours", 128, 1),
+        ("NVMe power on hours", 128, 1),
         ("NVMe unsafe shutdowns", 144, 1),
         ("NVMe media errors", 160, 1),
         ("NVMe error log entries", 176, 1),

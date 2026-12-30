@@ -48,7 +48,7 @@ def inside(directory, race):
                 assert 'space' in failures[0].lower() and 'os error 28' in failures[0], failures
             else:
                 assert 'preserve' in failures[0] and 'GiB' in failures[0], failures
-            print(json.dumps(dict(case='ENOSPC after preflight' if race else 'Low-space preflight',
+            print(json.dumps(dict(case='ENOSPC after preflight' if race else 'Low space preflight',
                                   expected_failure=failures[0], cleanup=True, host_disk_writes=0)))
         finally:
             watchdog.cancel()

@@ -147,7 +147,7 @@ pub fn discover() -> Hardware {
         for (name, enabled) in [
             ("SSE2", std::is_x86_feature_detected!("sse2")),
             ("AVX2", std::is_x86_feature_detected!("avx2")),
-            ("AVX-512F", std::is_x86_feature_detected!("avx512f")),
+            ("AVX512F", std::is_x86_feature_detected!("avx512f")),
             ("AES", std::is_x86_feature_detected!("aes")),
         ] {
             if enabled {
