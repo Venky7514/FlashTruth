@@ -1,6 +1,16 @@
 use super::*;
 use egui::{Frame, Stroke, vec2};
 
+const QUICK_START: &str = include_str!("../../../QUICKSTART.txt");
+
+fn quick_start_paragraphs(text: &str) -> Vec<String> {
+    text.replace("\r\n", "\n")
+        .split("\n\n")
+        .skip(1) // Skip the document title.
+        .map(|paragraph| paragraph.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect()
+}
+
 pub(super) fn theme(style: &mut egui::Style) {
     let colors = if style.visuals.dark_mode {
         &DARK
@@ -400,13 +410,8 @@ impl App {
                     egui::ScrollArea::vertical()
                         .max_height(320.)
                         .show(ui, |ui| {
-                            for paragraph in include_str!("../../../QUICKSTART.txt")
-                                .split("\n\n")
-                                .skip(1)
-                            {
-                                ui.label(
-                                    paragraph.split_whitespace().collect::<Vec<_>>().join(" "),
-                                );
+                            for paragraph in quick_start_paragraphs(QUICK_START) {
+                                ui.label(paragraph);
                             }
                         });
                 });
@@ -863,6 +868,16 @@ fn graphics_summary(adapters: &[hardware::Adapter]) -> Vec<String> {
             format!("{} · {kind}{capacity} · {}", a.name, apis.join(" / "))
         })
         .collect()
+}
+
+#[test]
+fn quick_start_shows_the_same_guide_with_windows_and_unix_line_endings() {
+    let unix = QUICK_START.replace("\r\n", "\n");
+    let windows = unix.replace('\n', "\r\n");
+    let paragraphs = quick_start_paragraphs(&unix);
+    assert!(paragraphs[0].starts_with("1. Save your work"));
+    assert!(paragraphs.last().unwrap().contains("SAFETY.md"));
+    assert_eq!(quick_start_paragraphs(&windows), paragraphs);
 }
 
 #[test]
